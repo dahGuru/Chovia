@@ -10,7 +10,8 @@ export const updateUserRequestSchema = z
       .string()
       .regex(AUTH_CONSTRAINTS.phone.pattern, AUTH_CONSTRAINTS.phone.message)
       .optional(),
-    image: z.string().url().optional(),
+    image: z.string().url().nullable().optional(),
+    avatarPublicId: z.string().min(1).max(300).optional(),
   })
   .strict();
 

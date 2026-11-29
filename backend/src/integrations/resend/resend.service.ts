@@ -137,16 +137,20 @@ export class ResendService {
   ): Promise<SendEmailResult> {
     const escapedRestaurant = escapeHtml(restaurantName);
     const escapedRole = escapeHtml(role);
-    const inviteUrl = `${env.FRONTEND_URL}/staff/invite?token=${encodeURIComponent(inviteToken)}`;
+    const inviteLink = new URL("/invite/accept", env.RESTAURANT_PORTAL_URL);
+    inviteLink.searchParams.set("token", inviteToken);
+    inviteLink.searchParams.set("email", email);
+    const inviteUrl = inviteLink.toString();
+    const escapedInviteUrl = escapeHtml(inviteUrl);
 
     const html = `
       <div style="font-family: sans-serif; max-width: 500px; margin: auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 8px;">
         <h2 style="color: #0f172a; margin-top: 0;">You're invited to join ${escapedRestaurant}</h2>
         <p style="color: #475569; font-size: 16px;">You have been invited to join the staff team at <strong>${escapedRestaurant}</strong> as <strong>${escapedRole}</strong> on CHOVIA.</p>
         <div style="text-align: center; margin: 28px 0;">
-          <a href="${inviteUrl}" style="background-color: #0284c7; color: white; padding: 12px 24px; border-radius: 6px; text-decoration: none; font-weight: bold; display: inline-block;">Accept Invitation</a>
+          <a href="${escapedInviteUrl}" style="background-color: #0284c7; color: white; padding: 12px 24px; border-radius: 6px; text-decoration: none; font-weight: bold; display: inline-block;">Accept Invitation</a>
         </div>
-        <p style="color: #64748b; font-size: 13px;">Or paste this link into your browser: <br/>${inviteUrl}</p>
+        <p style="color: #64748b; font-size: 13px;">Or paste this link into your browser: <br/>${escapedInviteUrl}</p>
       </div>
     `;
 

@@ -34,6 +34,8 @@ import { notificationsRoutes } from "./modules/notifications/notifications.route
 import { pricingRoutes } from "./modules/pricing/pricing.routes.js";
 import { adminRoutes } from "./modules/admin/admin.routes.js";
 import { favoritesRoutes } from "./modules/favorites/favorites.routes.js";
+import { taxonomyRoutes } from "./modules/taxonomy/taxonomy.routes.js";
+import { locationsRoutes } from "./modules/locations/locations.routes.js";
 
 export async function buildApp() {
   const app = Fastify({
@@ -297,6 +299,8 @@ export async function buildApp() {
       await v1.register(pricingRoutes, { prefix: "/pricing" });
       await v1.register(adminRoutes, { prefix: "/admin" });
       await v1.register(favoritesRoutes, { prefix: "/favorites" });
+      await v1.register(taxonomyRoutes);
+      await v1.register(locationsRoutes, { prefix: "/locations" });
     },
     { prefix: "/api/v1" }
   );

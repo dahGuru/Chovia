@@ -1,11 +1,10 @@
 import React, { useMemo, useState } from "react";
-import { Alert, Image, ScrollView, Text, TouchableOpacity, View } from "react-native";
+import { Alert, Image, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router, useLocalSearchParams } from "expo-router";
 import { ScreenHeader } from "../../components/AccountHeader";
 import { DishCard } from "../../components/DishCard";
-import { FloatingCartBar } from "../../components/FloatingCartBar";
-import { PinIcon } from "../../components/Icons";
+import { BackIcon, ClockIcon, HeartIcon, StarIcon } from "../../components/Icons";
 import { EmptyState, ErrorState, LoadingView } from "../../components/StateViews";
 import {
   useAddToCart,
@@ -22,7 +21,7 @@ import type { MenuItemResponseDto } from "../../services/restaurantService";
 import { useAuthStore } from "../../store/useAuthStore";
 import { useLocationStore } from "../../store/useLocationStore";
 import { COLORS } from "../../utils/theme";
-import bannerFallbackImg from "../../assets/images/res_foodklass.png";
+import logoFallbackImg from "../../assets/images/res_victorious.png";
 
 export default function RestaurantDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -32,6 +31,7 @@ export default function RestaurantDetailScreen() {
   const selectedAddressId = useLocationStore((s) => s.selectedAddressId);
 
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>("all");
+  const [logoError, setLogoError] = useState(false);
 
   const {
     data: restaurant,
@@ -40,6 +40,10 @@ export default function RestaurantDetailScreen() {
     error: restaurantError,
     refetch: refetchRestaurant,
   } = useRestaurant(restaurantId);
+
+  React.useEffect(() => {
+    setLogoError(false);
+  }, [restaurant?.logoUrl]);
 
   const {
     data: categories,
@@ -83,7 +87,7 @@ export default function RestaurantDetailScreen() {
     }
 
     const existing = cartItemByMenuId.get(item.id);
-    if (existing) {
+    if (existing && !existing.cartItemId.startsWith("optimistic-")) {
       await updateCartItem
         .mutateAsync({ itemId: existing.cartItemId, quantity: existing.quantity + 1 })
         .catch((err) => {
@@ -95,7 +99,29 @@ export default function RestaurantDetailScreen() {
       return;
     }
 
-    // Enforce single-restaurant-per-cart rule clearly
+    if (existing?.cartItemId.startsWith("optimistic-")) {
+      await addToCart
+        .mutateAsync({
+          menuItemId: item.id,
+          quantity: 1,
+          clearCartIfDifferentRestaurant: false,
+          optimistic: {
+            name: item.name,
+            priceMinor: item.priceMinor,
+            imageUrl: item.imageUrl ?? null,
+            restaurantId,
+            restaurantName: restaurant?.name ?? "",
+          },
+        })
+        .catch((err) => {
+          Alert.alert(
+            "Unable to update cart",
+            err instanceof ApiClientError ? err.message : "Please try again."
+          );
+        });
+      return;
+    }
+
     if (
       cart?.restaurantId &&
       cart.itemCount > 0 &&
@@ -115,6 +141,13 @@ export default function RestaurantDetailScreen() {
                   menuItemId: item.id,
                   quantity: 1,
                   clearCartIfDifferentRestaurant: true,
+                  optimistic: {
+                    name: item.name,
+                    priceMinor: item.priceMinor,
+                    imageUrl: item.imageUrl ?? null,
+                    restaurantId,
+                    restaurantName: restaurant?.name ?? "",
+                  },
                 })
                 .catch((err) => {
                   Alert.alert(
@@ -134,6 +167,13 @@ export default function RestaurantDetailScreen() {
         menuItemId: item.id,
         quantity: 1,
         clearCartIfDifferentRestaurant: false,
+        optimistic: {
+          name: item.name,
+          priceMinor: item.priceMinor,
+          imageUrl: item.imageUrl ?? null,
+          restaurantId,
+          restaurantName: restaurant?.name ?? "",
+        },
       })
       .catch((err) => {
         Alert.alert(
@@ -145,7 +185,7 @@ export default function RestaurantDetailScreen() {
 
   const handleDecrementDish = async (item: MenuItemResponseDto) => {
     const existing = cartItemByMenuId.get(item.id);
-    if (!existing) return;
+    if (!existing || existing.cartItemId.startsWith("optimistic-")) return;
 
     if (existing.quantity <= 1) {
       await removeCartItem.mutateAsync(existing.cartItemId).catch(() => undefined);
@@ -183,66 +223,127 @@ export default function RestaurantDetailScreen() {
     );
   }
 
+  const cuisines =
+    restaurant.cuisines && restaurant.cuisines.length > 0
+      ? restaurant.cuisines
+      : ["Local Kitchen"];
+
+  const etaLabel =
+    typeof restaurant.distanceKm === "number"
+      ? `${Math.max(15, Math.round(15 + restaurant.distanceKm * 4))} mins`
+      : "25 mins";
+
   return (
     <SafeAreaView className="flex-1 bg-chovia-background" edges={["top"]}>
       <View className="flex-1 bg-chovia-background">
-        <ScreenHeader title={restaurant.name} />
-
         <ScrollView className="flex-1" contentContainerClassName="pb-6">
-          {/* Restaurant Hero Card */}
-          <View className="px-5 pt-2">
-            <View className="overflow-hidden rounded-[20px] bg-chovia-card p-3">
-              <View className="relative h-[160px] w-full overflow-hidden rounded-[14px]">
-                <Image
-                  source={bannerFallbackImg}
-                  className="h-full w-full"
-                  resizeMode="cover"
-                />
-                <View
-                  className={`absolute left-3 top-3 rounded-full px-3 py-1 ${
-                    restaurant.availability === "OPEN" ? "bg-emerald-600" : "bg-slate-700"
-                  }`}
-                >
-                  <Text className="font-manrope-semibold text-[11px] text-white">
-                    {restaurant.availability === "OPEN" ? "Open Now" : "Currently Closed"}
+          {/* Logo-only Hero Stage + Floating Header Buttons */}
+          <View className="relative items-center px-5 pt-2">
+            <View className="z-10 w-full flex-row items-center justify-between">
+              <TouchableOpacity
+                onPress={() => router.back()}
+                activeOpacity={0.75}
+                style={styles.circleBtn}
+                accessibilityLabel="Go back"
+              >
+                <BackIcon size={20} color={COLORS.deep} />
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => router.push("/profile/favorites")}
+                activeOpacity={0.75}
+                style={styles.circleBtn}
+                accessibilityLabel="Favorites"
+              >
+                <HeartIcon size={20} color={COLORS.deep} />
+              </TouchableOpacity>
+            </View>
+
+            <View className="-mt-6 h-[196px] w-[240px] items-center justify-center">
+              <Image
+                source={
+                  restaurant.logoUrl && !logoError
+                    ? { uri: restaurant.logoUrl }
+                    : logoFallbackImg
+                }
+                onError={() => setLogoError(true)}
+                className="h-full w-full"
+                resizeMode="contain"
+              />
+            </View>
+          </View>
+
+          {/* Overlapping Restaurant Info Card */}
+          <View className="-mt-4 px-5">
+            <View style={styles.infoCard} className="gap-3 p-4">
+              <View className="gap-1.5">
+                <View className="flex-row items-end justify-between gap-2">
+                  <Text className="flex-1 font-manrope-semibold text-[20px] leading-[24px] text-chovia-deep">
+                    {restaurant.name}
+                  </Text>
+                  <Text className="font-manrope-medium text-[12px] leading-[20px] text-chovia-deep">
+                    ₦₦
                   </Text>
                 </View>
+
+                <View className="flex-row flex-wrap items-center gap-2">
+                  <View className="flex-row items-center gap-1">
+                    <StarIcon size={15} color={COLORS.gold} />
+                    <Text className="font-manrope-medium text-[14px] text-chovia-deep">4.8</Text>
+                    <Text className="font-manrope-medium text-[14px] text-chovia-muted">
+                      (1.2K reviews)
+                    </Text>
+                  </View>
+                  <View className="h-[2px] w-[2px] rounded-full bg-chovia-muted" />
+                  <View className="flex-row items-center gap-1">
+                    <ClockIcon size={15} color={COLORS.primary} />
+                    <Text className="font-manrope-medium text-[14px] text-chovia-deep">
+                      {etaLabel}
+                    </Text>
+                  </View>
+                  {restaurant.availability !== "OPEN" && (
+                    <View className="rounded-full bg-slate-700 px-2 py-0.5">
+                      <Text className="font-manrope-medium text-[10px] text-white">Closed</Text>
+                    </View>
+                  )}
+                </View>
+
+                <Text className="font-manrope-medium text-[14px] leading-[20px] text-chovia-muted">
+                  {restaurant.description || "Fresh local favourites, made for you"}
+                </Text>
               </View>
 
-              <View className="mt-3 gap-1">
-                <Text className="font-manrope-bold text-[20px] text-chovia-deep">
-                  {restaurant.name}
-                </Text>
-                {restaurant.description && (
-                  <Text className="font-manrope text-[13px] leading-[19px] text-chovia-muted">
-                    {restaurant.description}
-                  </Text>
-                )}
-                <View className="mt-1 flex-row items-center gap-1.5">
-                  <PinIcon size={14} color={COLORS.primary} />
-                  <Text className="flex-1 font-manrope text-[12px] text-chovia-subtle">
-                    {restaurant.address}
-                  </Text>
-                </View>
+              {/* Cuisines Pill Tags */}
+              <View className="flex-row flex-wrap items-center gap-2">
+                {cuisines.map((cuisine) => (
+                  <View
+                    key={cuisine}
+                    className="rounded-full bg-chovia-background px-2.5 py-1"
+                  >
+                    <Text className="font-manrope-medium text-[12px] leading-[16px] text-chovia-muted">
+                      {cuisine}
+                    </Text>
+                  </View>
+                ))}
               </View>
             </View>
           </View>
 
-          {/* Category Filter Chips */}
+          {/* Menu Category Filter Pills */}
           {categories && categories.length > 0 && (
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
-              contentContainerClassName="px-5 pt-4 gap-2"
+              contentContainerClassName="px-5 pt-5 pb-1 gap-2"
             >
               <TouchableOpacity
                 onPress={() => setSelectedCategoryId("all")}
-                className={`rounded-full px-4 py-2 ${
-                  selectedCategoryId === "all" ? "bg-chovia-green" : "bg-chovia-card"
-                }`}
+                style={[
+                  styles.categoryPill,
+                  selectedCategoryId === "all" && styles.categoryPillActive,
+                ]}
               >
                 <Text
-                  className={`font-manrope-medium text-[13px] ${
+                  className={`font-manrope-medium text-[12px] leading-[16px] ${
                     selectedCategoryId === "all" ? "text-white" : "text-chovia-deep"
                   }`}
                 >
@@ -254,13 +355,14 @@ export default function RestaurantDetailScreen() {
                 <TouchableOpacity
                   key={cat.id}
                   onPress={() => setSelectedCategoryId(cat.id)}
-                  className={`rounded-full px-4 py-2 ${
-                    selectedCategoryId === cat.id ? "bg-chovia-green" : "bg-chovia-card"
-                  }`}
+                  style={[
+                    styles.categoryPill,
+                    selectedCategoryId === cat.id && styles.categoryPillActive,
+                  ]}
                 >
                   <Text
-                    className={`font-manrope-medium text-[13px] ${
-                      selectedCategoryId === cat.id ? "text-white" : "text-chovia-deep"
+                    className={`font-manrope-medium text-[12px] leading-[16px] ${
+                      selectedCategoryId === cat.id ? "text-white" : "text-chovia-muted"
                     }`}
                   >
                     {cat.name}
@@ -271,7 +373,7 @@ export default function RestaurantDetailScreen() {
           )}
 
           {/* Menu Items */}
-          <View className="mt-5 px-5">
+          <View className="mt-4 px-5">
             {isMenuError ? (
               <ErrorState
                 message={
@@ -288,16 +390,18 @@ export default function RestaurantDetailScreen() {
               />
             ) : (
               visibleCategories.map((category) => (
-                <View key={category.id} className="mb-6">
-                  <Text className="mb-3 font-manrope-semibold text-[16px] text-chovia-deep">
-                    {category.name}
-                  </Text>
+                <View key={category.id} className="mb-5">
+                  {selectedCategoryId === "all" && (
+                    <Text className="mb-3 font-manrope-semibold text-[16px] text-chovia-deep">
+                      {category.name}
+                    </Text>
+                  )}
                   {category.items.length === 0 ? (
                     <Text className="font-manrope text-[13px] text-chovia-muted">
                       No dishes available in {category.name}.
                     </Text>
                   ) : (
-                    <View className="flex-row flex-wrap justify-between gap-y-3.5">
+                    <View className="flex-row flex-wrap justify-between gap-y-4">
                       {category.items.map((item) => {
                         const cartEntry = cartItemByMenuId.get(item.id);
                         return (
@@ -306,11 +410,7 @@ export default function RestaurantDetailScreen() {
                             item={item}
                             quantityInCart={cartEntry?.quantity ?? 0}
                             isFavorite={favoriteIds.has(item.id)}
-                            disabled={
-                              addToCart.isPending ||
-                              updateCartItem.isPending ||
-                              removeCartItem.isPending
-                            }
+                            disabled={item.availability !== "AVAILABLE"}
                             onAdd={() => void handleAddDish(item)}
                             onDecrement={() => void handleDecrementDish(item)}
                             onToggleFavorite={
@@ -329,8 +429,82 @@ export default function RestaurantDetailScreen() {
           </View>
         </ScrollView>
 
-        <FloatingCartBar />
+        {/* Bottom Cart Bar matching Figma 1:567 */}
+        {cart && cart.itemCount > 0 && (
+          <View style={styles.bottomBar}>
+            <View>
+              <Text className="font-manrope-semibold text-[16px] leading-[20px] text-chovia-deep">
+                {cart.pricing.subtotalFormatted}
+              </Text>
+              <Text className="font-manrope-medium text-[14px] leading-[20px] text-chovia-muted">
+                Total {cart.itemCount} {cart.itemCount === 1 ? "item" : "items"}
+              </Text>
+            </View>
+            <TouchableOpacity
+              onPress={() => router.push("/orders/cart")}
+              activeOpacity={0.9}
+              className="min-w-[162px] items-center justify-center rounded-full bg-chovia-green px-5 py-2.5"
+            >
+              <Text className="font-manrope-medium text-[14px] leading-[20px] text-white">
+                Go to orders
+              </Text>
+            </TouchableOpacity>
+          </View>
+        )}
       </View>
     </SafeAreaView>
   );
 }
+
+const styles = StyleSheet.create({
+  circleBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 99,
+    backgroundColor: "#FFFFFF",
+    alignItems: "center",
+    justifyContent: "center",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.07,
+    shadowRadius: 3,
+    elevation: 2,
+  },
+  infoCard: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 16,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.08,
+    shadowRadius: 12,
+    elevation: 4,
+  },
+  categoryPill: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 99,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.06,
+    shadowRadius: 4,
+    elevation: 2,
+  },
+  categoryPillActive: {
+    backgroundColor: "#235347",
+  },
+  bottomBar: {
+    backgroundColor: "#FFFFFF",
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    paddingBottom: 24,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: -2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 6,
+    elevation: 8,
+  },
+});

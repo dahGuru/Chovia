@@ -31,6 +31,8 @@ export const createRestaurantRequestSchema = z
       .trim(),
     email: z.string().email().optional(),
     address: z.string().min(5, "Address must be at least 5 characters").max(255).trim(),
+    placeId: z.string().trim().min(1).max(255).nullable().optional(),
+    placeProvider: z.enum(["GOOGLE", "GEOAPIFY", "OSM"]).nullable().optional(),
     latitude: z
       .number()
       .min(GEOSPATIAL_CONSTRAINTS.latitude.min)
@@ -41,6 +43,7 @@ export const createRestaurantRequestSchema = z
       .max(GEOSPATIAL_CONSTRAINTS.longitude.max),
     maxDeliveryDistanceKm: z.number().positive().max(30).default(15),
     cuisineIds: z.array(z.string().uuid()).optional(),
+    ownerUserId: z.string().uuid().optional(),
   })
   .strict();
 
@@ -58,6 +61,8 @@ export const updateRestaurantRequestSchema = z
       .optional(),
     email: z.string().email().optional(),
     address: z.string().min(5).max(255).optional(),
+    placeId: z.string().trim().min(1).max(255).nullable().optional(),
+    placeProvider: z.enum(["GOOGLE", "GEOAPIFY", "OSM"]).nullable().optional(),
     latitude: z
       .number()
       .min(GEOSPATIAL_CONSTRAINTS.latitude.min)
@@ -84,6 +89,92 @@ export const updateAvailabilityRequestSchema = z
 
 export type UpdateAvailabilityRequestDto = z.infer<typeof updateAvailabilityRequestSchema>;
 
+export const DAY_OF_WEEK_VALUES = [
+  "MONDAY",
+  "TUESDAY",
+  "WEDNESDAY",
+  "THURSDAY",
+  "FRIDAY",
+  "SATURDAY",
+  "SUNDAY",
+] as const;
+
+const HH_MM_REGEX = /^([01]\d|2[0-3]):([0-5]\d)$/;
+
+export const operatingHourEntrySchema = z
+  .object({
+    dayOfWeek: z.enum(DAY_OF_WEEK_VALUES),
+    isClosed: z.boolean(),
+    openTime: z.string().regex(HH_MM_REGEX, "openTime must be HH:mm (24h)").nullable().optional(),
+    closeTime: z.string().regex(HH_MM_REGEX, "closeTime must be HH:mm (24h)").nullable().optional(),
+  })
+  .strict()
+  .superRefine((val, ctx) => {
+    if (!val.isClosed) {
+      if (!val.openTime || !val.closeTime) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["openTime"],
+          message: "openTime and closeTime are required when day is open",
+        });
+      } else if (val.openTime >= val.closeTime) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["closeTime"],
+          message: "closeTime must be later than openTime",
+        });
+      }
+    }
+  });
+
+export type OperatingHourEntryDto = z.infer<typeof operatingHourEntrySchema>;
+
+export const upsertOperatingHoursRequestSchema = z
+  .object({
+    hours: z.array(operatingHourEntrySchema).min(1).max(7),
+  })
+  .strict();
+
+export type UpsertOperatingHoursRequestDto = z.infer<typeof upsertOperatingHoursRequestSchema>;
+
+export const restaurantMetricsResponseSchema = z
+  .object({
+    restaurantId: z.string().uuid(),
+    restaurantName: z.string(),
+    status: z.enum(["PENDING_APPROVAL", "ACTIVE", "REJECTED", "SUSPENDED"]),
+    availability: z.enum(["OPEN", "CLOSED", "SUSPENDED"]),
+    todayOrdersCount: z.number().int().nonnegative(),
+    todayGrossRevenueMinor: z.number().int().nonnegative(),
+    countsByStatus: z.object({
+      confirmed: z.number().int().nonnegative(),
+      preparing: z.number().int().nonnegative(),
+      ready: z.number().int().nonnegative(),
+      assigned: z.number().int().nonnegative(),
+      outForDelivery: z.number().int().nonnegative(),
+      delivered: z.number().int().nonnegative(),
+      cancelled: z.number().int().nonnegative(),
+      rejected: z.number().int().nonnegative(),
+    }),
+    financialSummary: z.object({
+      completedOrdersCount: z.number().int().nonnegative(),
+      grossSubtotalMinor: z.number().int().nonnegative(),
+      totalCommissionMinor: z.number().int().nonnegative(),
+      estimatedNetAfterCommissionMinor: z.number().int().nonnegative(),
+      totalRefundedMinor: z.number().int().nonnegative(),
+      disclaimer: z.string(),
+    }),
+    dailyTrend: z.array(
+      z.object({
+        date: z.string(),
+        ordersCount: z.number().int().nonnegative(),
+        grossRevenueMinor: z.number().int().nonnegative(),
+      })
+    ),
+  })
+  .strict();
+
+export type RestaurantMetricsResponseDto = z.infer<typeof restaurantMetricsResponseSchema>;
+
 export const restaurantResponseSchema = z
   .object({
     id: z.string().uuid(),
@@ -94,6 +185,8 @@ export const restaurantResponseSchema = z
     phone: z.string(),
     email: z.string().nullable().optional(),
     address: z.string(),
+    placeId: z.string().nullable().optional(),
+    placeProvider: z.string().nullable().optional(),
     latitude: z.number(),
     longitude: z.number(),
     maxDeliveryDistanceKm: z.number(),
@@ -103,6 +196,28 @@ export const restaurantResponseSchema = z
     rejectionReason: z.string().nullable().optional(),
     distanceKm: z.number().nullable().optional(),
     cuisines: z.array(z.string()).optional(),
+    cuisineIds: z.array(z.string().uuid()).optional(),
+    ownerUserId: z.string().uuid().optional(),
+    owner: z
+      .object({
+        id: z.string().uuid(),
+        name: z.string(),
+        email: z.string().email(),
+        phone: z.string(),
+      })
+      .nullable()
+      .optional(),
+    membershipRole: z.enum(["RESTAURANT_OWNER", "RESTAURANT_STAFF"]).nullable().optional(),
+    operatingHours: z
+      .array(
+        z.object({
+          dayOfWeek: z.enum(DAY_OF_WEEK_VALUES),
+          isClosed: z.boolean(),
+          openTime: z.string().nullable().optional(),
+          closeTime: z.string().nullable().optional(),
+        })
+      )
+      .optional(),
     createdAt: z.string(),
   })
   .strict();

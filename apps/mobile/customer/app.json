@@ -7,7 +7,26 @@
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "newArchEnabled": true,
-    "plugins": ["expo-router", "expo-status-bar", "expo-font", "expo-secure-store"],
+    "plugins": [
+      "expo-router",
+      "expo-status-bar",
+      "expo-font",
+      "expo-secure-store",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "CHOVIA uses your location to show nearby restaurants and calculate accurate delivery fees."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "CHOVIA needs access to your photos so you can upload a profile picture."
+        }
+      ],
+      "@maplibre/maplibre-react-native",
+      "react-native-maps"
+    ],
     "experiments": {
       "typedRoutes": true
     }

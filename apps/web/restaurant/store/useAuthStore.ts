@@ -3,6 +3,7 @@
 import { create } from "zustand";
 import type { PortalAuthUser } from "@chovia/web-ui";
 import { ApiClientError } from "@chovia/web-ui";
+import { useRestaurantStore } from "./useRestaurantStore";
 
 interface AuthState {
   user: PortalAuthUser | null;
@@ -21,6 +22,7 @@ interface AuthState {
 }
 
 let inFlightHydration: Promise<void> | null = null;
+let inFlightRefresh: Promise<string | null> | null = null;
 
 async function callBff<T>(path: string, body?: unknown): Promise<T> {
   const res = await fetch(path, {
@@ -77,21 +79,31 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }),
 
   refreshAccessToken: async () => {
-    try {
-      const data = await callBff<{ accessToken: string; user: PortalAuthUser }>(
-        "/api/auth/refresh"
-      );
-      set({
-        accessToken: data.accessToken,
-        user: data.user,
-        isAuthenticated: true,
-        isHydrated: true,
-      });
-      return data.accessToken;
-    } catch {
-      get().clearSession();
-      return null;
+    if (inFlightRefresh) {
+      return inFlightRefresh;
     }
+
+    inFlightRefresh = (async () => {
+      try {
+        const data = await callBff<{ accessToken: string; user: PortalAuthUser }>(
+          "/api/auth/refresh"
+        );
+        set({
+          accessToken: data.accessToken,
+          user: data.user,
+          isAuthenticated: true,
+          isHydrated: true,
+        });
+        return data.accessToken;
+      } catch {
+        get().clearSession();
+        return null;
+      } finally {
+        inFlightRefresh = null;
+      }
+    })();
+
+    return inFlightRefresh;
   },
 
   hydrate: async () => {
@@ -140,6 +152,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     try {
       await callBff<{ success: boolean }>("/api/auth/logout").catch(() => undefined);
     } finally {
+      useRestaurantStore.getState().clearActiveRestaurantId();
       set({
         user: null,
         accessToken: null,

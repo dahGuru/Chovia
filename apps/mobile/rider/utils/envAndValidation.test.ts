@@ -12,6 +12,7 @@ const {
 
 vi.mock("react-native", () => ({
   Platform: { OS: "web" },
+  Linking: { openSettings: vi.fn() },
 }));
 
 vi.mock("expo-constants", () => ({
@@ -25,11 +26,23 @@ vi.mock("expo-secure-store", () => ({
 }));
 
 vi.mock("expo-location", () => ({
-  PermissionStatus: { GRANTED: "granted", DENIED: "denied" },
-  Accuracy: { Balanced: 3 },
+  PermissionStatus: { GRANTED: "granted", DENIED: "denied", UNDETERMINED: "undetermined" },
+  Accuracy: { High: 5, Balanced: 3 },
+  getForegroundPermissionsAsync: vi.fn(async () => ({ status: "granted" })),
   requestForegroundPermissionsAsync: mockRequestPermissions,
+  getBackgroundPermissionsAsync: vi.fn(async () => ({ status: "denied" })),
+  requestBackgroundPermissionsAsync: vi.fn(async () => ({ status: "denied" })),
   hasServicesEnabledAsync: mockHasServicesEnabled,
   getCurrentPositionAsync: mockGetCurrentPosition,
+  watchPositionAsync: vi.fn(),
+  hasStartedLocationUpdatesAsync: vi.fn(async () => false),
+  startLocationUpdatesAsync: vi.fn(),
+  stopLocationUpdatesAsync: vi.fn(),
+}));
+
+vi.mock("expo-task-manager", () => ({
+  isTaskDefined: vi.fn(() => false),
+  defineTask: vi.fn(),
 }));
 
 import { AxiosError, AxiosHeaders } from "axios";

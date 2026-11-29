@@ -9,12 +9,86 @@ const DEFAULT_DEV_KYC_ENCRYPTION_KEY =
 
 const HEX_64_REGEX = /^[0-9a-fA-F]{64}$/;
 
+function validateSelectedMapStackEnv(
+  data: {
+    MAP_STACK: "GOOGLE" | "GEOAPIFY_MAPLIBRE" | "OPENSTREETMAP";
+    GOOGLE_MAPS_API_KEY: string;
+    GEOAPIFY_API_KEY: string;
+    OSM_TILE_URL: string;
+    OSM_GEOCODING_URL: string;
+    OSM_ROUTING_URL: string;
+  },
+  envName: "production" | "staging",
+  ctx: z.RefinementCtx
+): void {
+  if (data.MAP_STACK === "GOOGLE") {
+    if (!data.GOOGLE_MAPS_API_KEY) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["GOOGLE_MAPS_API_KEY"],
+        message: `GOOGLE_MAPS_API_KEY is required in ${envName} when MAP_STACK=GOOGLE.`,
+      });
+    }
+    return;
+  }
+
+  if (data.MAP_STACK === "GEOAPIFY_MAPLIBRE") {
+    if (!data.GEOAPIFY_API_KEY) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["GEOAPIFY_API_KEY"],
+        message: `GEOAPIFY_API_KEY is required in ${envName} when MAP_STACK=GEOAPIFY_MAPLIBRE.`,
+      });
+    }
+    return;
+  }
+
+  if (data.MAP_STACK === "OPENSTREETMAP") {
+    if (!data.OSM_TILE_URL) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["OSM_TILE_URL"],
+        message: `OSM_TILE_URL is required in ${envName} when MAP_STACK=OPENSTREETMAP.`,
+      });
+    } else if (data.OSM_TILE_URL.includes("tile.openstreetmap.org")) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["OSM_TILE_URL"],
+        message: `Public tile.openstreetmap.org cannot be used in ${envName}. Configure a self-hosted or commercial OSM tile server.`,
+      });
+    }
+
+    if (!data.OSM_GEOCODING_URL) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["OSM_GEOCODING_URL"],
+        message: `OSM_GEOCODING_URL is required in ${envName} when MAP_STACK=OPENSTREETMAP.`,
+      });
+    } else if (data.OSM_GEOCODING_URL.includes("nominatim.openstreetmap.org")) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["OSM_GEOCODING_URL"],
+        message: `Public nominatim.openstreetmap.org cannot be used in ${envName}. Configure a self-hosted Nominatim/Pelias/Photon endpoint.`,
+      });
+    }
+
+    if (!data.OSM_ROUTING_URL) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["OSM_ROUTING_URL"],
+        message: `OSM_ROUTING_URL is required in ${envName} when MAP_STACK=OPENSTREETMAP.`,
+      });
+    }
+  }
+}
+
 export const environmentSchema = z
   .object({
     NODE_ENV: z.enum(["development", "test", "staging", "production"]).default("development"),
     HOST: z.string().min(1).default("0.0.0.0"),
     PORT: z.coerce.number().int().min(1).max(65_535).default(4000),
     FRONTEND_URL: z.string().url().default("http://localhost:3000"),
+    RESTAURANT_PORTAL_URL: z.string().url().default("http://localhost:3001"),
     DATABASE_URL: z
       .string()
       .min(1)
@@ -70,8 +144,12 @@ export const environmentSchema = z
     SENTRY_DSN: z.string().default(""),
     SENTRY_ENVIRONMENT: z.string().default("development"),
 
+    // Mapping Stack Configuration
+    MAP_STACK: z.enum(["GOOGLE", "GEOAPIFY_MAPLIBRE", "OPENSTREETMAP"]).default("GOOGLE"),
+
     // Google Maps Platform
     GOOGLE_MAPS_API_KEY: z.string().default(""),
+    GOOGLE_MAPS_BROWSER_API_KEY: z.string().default(""),
     GOOGLE_MAPS_USE_ROUTES_API: z
       .preprocess((val) => {
         if (typeof val === "boolean") return val;
@@ -79,6 +157,17 @@ export const environmentSchema = z
         return true;
       }, z.boolean())
       .default(true),
+
+    // Geoapify + MapLibre
+    GEOAPIFY_API_KEY: z.string().default(""),
+    GEOAPIFY_BROWSER_API_KEY: z.string().default(""),
+    GEOAPIFY_MAP_STYLE: z.string().default("osm-bright"),
+
+    // OpenStreetMap Self-Hosted / Configurable Stack
+    OSM_TILE_URL: z.string().default(""),
+    OSM_GEOCODING_URL: z.string().default(""),
+    OSM_ROUTING_URL: z.string().default(""),
+    OSM_USER_AGENT: z.string().default("CHOVIA-Backend/1.0"),
 
     // Expo Push Notifications
     EXPO_ACCESS_TOKEN: z.string().default(""),
@@ -233,13 +322,7 @@ export const environmentSchema = z
         });
       }
 
-      if (!data.GOOGLE_MAPS_API_KEY) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ["GOOGLE_MAPS_API_KEY"],
-          message: "GOOGLE_MAPS_API_KEY is required in production.",
-        });
-      }
+      validateSelectedMapStackEnv(data, "production", ctx);
 
       if (!data.SENTRY_DSN || !data.SENTRY_DSN.startsWith("http")) {
         ctx.addIssue({
@@ -357,13 +440,7 @@ export const environmentSchema = z
         });
       }
 
-      if (!data.GOOGLE_MAPS_API_KEY) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ["GOOGLE_MAPS_API_KEY"],
-          message: "GOOGLE_MAPS_API_KEY is required in staging.",
-        });
-      }
+      validateSelectedMapStackEnv(data, "staging", ctx);
 
       if (!data.SENTRY_DSN || !data.SENTRY_DSN.startsWith("http")) {
         ctx.addIssue({

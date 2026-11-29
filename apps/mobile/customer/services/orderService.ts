@@ -33,6 +33,8 @@ export interface OrderResponseDto {
   status: string;
   subtotalMinor: number;
   subtotalFormatted: string;
+  platformFeeMinor: number;
+  platformFeeFormatted: string;
   deliveryFeeMinor: number;
   deliveryFeeFormatted: string;
   totalAmountMinor: number;
@@ -67,6 +69,10 @@ export interface DeliveryTrackingResponseDto {
     phone: string;
     vehicleType?: string | null;
     vehiclePlateNumber?: string | null;
+    lastLatitude?: number | null;
+    lastLongitude?: number | null;
+    lastLocationUpdatedAt?: string | null;
+    isLocationStale?: boolean;
   } | null;
   assignedAt?: string | null;
   pickedUpAt?: string | null;

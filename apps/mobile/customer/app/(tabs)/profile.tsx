@@ -1,31 +1,49 @@
-import React from "react";
-import { Alert, ScrollView, Text, TouchableOpacity, View } from "react-native";
+import React, { useEffect, useState } from "react";
+import { Alert, Image, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router } from "expo-router";
-import { Button } from "../../components/Button";
-import { ChevronRightIcon } from "../../components/Icons";
+import {
+  CardIcon,
+  ChevronRightIcon,
+  HeartIcon,
+  HelpQuestionIcon,
+  OrdersTabIcon,
+  PinIcon,
+  SettingsIcon,
+} from "../../components/Icons";
 import { EmptyState } from "../../components/StateViews";
+import { useAddresses, useFavorites, useOrders } from "../../hooks/useCustomerQueries";
 import { useAuthStore } from "../../store/useAuthStore";
+import { COLORS } from "../../utils/theme";
+import avatarCustomerImg from "../../assets/images/avatar_customer.png";
 
-interface MenuRowProps {
+interface ProfileMenuRowProps {
+  icon: React.ReactNode;
   title: string;
-  subtitle?: string;
+  subtitle: string;
   onPress: () => void;
 }
 
-const ProfileRow: React.FC<MenuRowProps> = ({ title, subtitle, onPress }) => (
+const ProfileMenuRow: React.FC<ProfileMenuRowProps> = ({ icon, title, subtitle, onPress }) => (
   <TouchableOpacity
     onPress={onPress}
     activeOpacity={0.75}
-    className="flex-row items-center justify-between border-b border-chovia-border py-3.5 last:border-b-0"
+    className="flex-row items-center justify-between"
   >
-    <View className="flex-1 pr-3">
-      <Text className="font-manrope-semibold text-[15px] text-chovia-deep">{title}</Text>
-      {subtitle && (
-        <Text className="mt-0.5 font-manrope text-[12px] text-chovia-muted">{subtitle}</Text>
-      )}
+    <View className="flex-1 flex-row items-center gap-3 pr-2">
+      <View className="h-10 w-10 items-center justify-center rounded-full bg-chovia-background">
+        {icon}
+      </View>
+      <View className="flex-1">
+        <Text className="font-manrope-semibold text-[14px] leading-[20px] text-chovia-deep">
+          {title}
+        </Text>
+        <Text className="font-manrope-medium text-[14px] leading-[20px] text-chovia-muted">
+          {subtitle}
+        </Text>
+      </View>
     </View>
-    <ChevronRightIcon size={18} />
+    <ChevronRightIcon size={16} color={COLORS.deep} />
   </TouchableOpacity>
 );
 
@@ -33,6 +51,15 @@ export default function CustomerProfileScreen() {
   const user = useAuthStore((s) => s.user);
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const logout = useAuthStore((s) => s.logout);
+  const [avatarError, setAvatarError] = useState(false);
+
+  const { data: orders } = useOrders();
+  const { data: favorites } = useFavorites();
+  const { data: addresses } = useAddresses();
+
+  useEffect(() => {
+    setAvatarError(false);
+  }, [user?.image]);
 
   if (!isAuthenticated || !user) {
     return (
@@ -52,9 +79,10 @@ export default function CustomerProfileScreen() {
   const fullName =
     [user.firstName, user.lastName].filter(Boolean).join(" ").trim() || "CHOVIA Customer";
 
-  const handleLogout = () => {
-    Alert.alert("Log out?", "You will need to sign in again to place orders.", [
-      { text: "Cancel", style: "cancel" },
+  const handleSettingsPress = () => {
+    Alert.alert("Account Settings", undefined, [
+      { text: "Notifications", onPress: () => router.push("/profile/notifications") },
+      { text: "Edit Profile", onPress: () => router.push("/profile/edit") },
       {
         text: "Log out",
         style: "destructive",
@@ -64,73 +92,180 @@ export default function CustomerProfileScreen() {
           });
         },
       },
+      { text: "Cancel", style: "cancel" },
     ]);
   };
 
   return (
     <SafeAreaView className="flex-1 bg-chovia-background" edges={["top"]}>
-      <ScrollView className="flex-1 px-5" contentContainerClassName="pb-8 pt-4 gap-4">
-        <Text className="font-manrope-bold text-[24px] text-chovia-deep">Profile</Text>
+      <ScrollView
+        className="flex-1 px-5"
+        contentContainerClassName="pb-8 pt-2 gap-5"
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Top Bar */}
+        <View className="flex-row items-center justify-between">
+          <Text className="font-manrope-semibold text-[18px] leading-[24px] text-chovia-deep">
+            Profile
+          </Text>
+          <TouchableOpacity
+            onPress={handleSettingsPress}
+            activeOpacity={0.75}
+            style={styles.circleBtn}
+            accessibilityLabel="Account settings"
+          >
+            <SettingsIcon size={20} color={COLORS.deep} />
+          </TouchableOpacity>
+        </View>
 
-        {/* User Card */}
-        <View className="flex-row items-center gap-4 rounded-[20px] bg-chovia-card p-4">
-          <View className="h-14 w-14 items-center justify-center rounded-full bg-chovia-green">
-            <Text className="font-manrope-bold text-[20px] text-white">
-              {fullName.charAt(0).toUpperCase()}
-            </Text>
+        {/* User Info + Stats Card matching Figma 1:696 */}
+        <View style={styles.card} className="gap-4 p-3">
+          <View className="flex-row items-center justify-between gap-2">
+            <View className="flex-1 flex-row items-center gap-3">
+              <View className="h-16 w-16 overflow-hidden rounded-full bg-[#FFD5BE]">
+                <Image
+                  source={
+                    user.image && !avatarError ? { uri: user.image } : avatarCustomerImg
+                  }
+                  onError={() => setAvatarError(true)}
+                  className="h-full w-full"
+                  resizeMode="cover"
+                />
+              </View>
+              <Text
+                numberOfLines={1}
+                className="flex-1 font-manrope-semibold text-[20px] leading-[24px] text-chovia-deep"
+              >
+                {fullName}
+              </Text>
+            </View>
+
+            <TouchableOpacity
+              onPress={() => router.push("/profile/edit")}
+              activeOpacity={0.75}
+              className="rounded-full bg-chovia-background px-4 py-1.5"
+            >
+              <Text className="font-manrope-medium text-[12px] leading-[16px] text-chovia-green">
+                Edit
+              </Text>
+            </TouchableOpacity>
           </View>
-          <View className="flex-1">
-            <Text className="font-manrope-bold text-[17px] text-chovia-deep">{fullName}</Text>
-            <Text className="font-manrope text-[13px] text-chovia-muted">{user.email}</Text>
-            {user.phone && (
-              <Text className="font-manrope text-[12px] text-chovia-subtle">{user.phone}</Text>
-            )}
+
+          <View className="h-[1px] w-full bg-chovia-border" />
+
+          <View className="flex-row items-center gap-4">
+            <TouchableOpacity
+              onPress={() => router.push("/(tabs)/orders")}
+              activeOpacity={0.8}
+              className="h-[68px] flex-1 items-center justify-between rounded-[12px] bg-chovia-background px-3 py-2.5"
+            >
+              <Text className="font-manrope-semibold text-[18px] leading-[28px] text-chovia-deep">
+                {orders?.length ?? 0}
+              </Text>
+              <Text className="font-manrope-medium text-[14px] leading-[20px] text-chovia-muted">
+                Orders
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              onPress={() => router.push("/profile/favorites")}
+              activeOpacity={0.8}
+              className="h-[68px] flex-1 items-center justify-between rounded-[12px] bg-chovia-background px-3 py-2.5"
+            >
+              <Text className="font-manrope-semibold text-[18px] leading-[28px] text-chovia-deep">
+                {favorites?.length ?? 0}
+              </Text>
+              <Text className="font-manrope-medium text-[14px] leading-[20px] text-chovia-muted">
+                Favorites
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              onPress={() => router.push("/profile/addresses")}
+              activeOpacity={0.8}
+              className="h-[68px] flex-1 items-center justify-between rounded-[12px] bg-chovia-background px-3 py-2.5"
+            >
+              <Text className="font-manrope-semibold text-[18px] leading-[28px] text-chovia-deep">
+                {addresses?.length ?? 0}
+              </Text>
+              <Text className="font-manrope-medium text-[14px] leading-[20px] text-chovia-muted">
+                Addresses
+              </Text>
+            </TouchableOpacity>
           </View>
         </View>
 
-        {/* Account Links */}
-        <View className="rounded-[20px] bg-chovia-card px-4 py-1">
-          <ProfileRow
-            title="Edit Profile"
-            subtitle="Update your name and phone number"
-            onPress={() => router.push("/profile/edit")}
+        {/* Primary Menu Card */}
+        <View style={styles.card} className="gap-4 p-3">
+          <ProfileMenuRow
+            icon={<OrdersTabIcon size={20} color={COLORS.deep} />}
+            title="My Orders"
+            subtitle="View past & ongoing orders"
+            onPress={() => router.push("/(tabs)/orders")}
           />
-          <ProfileRow
-            title="Delivery Addresses"
-            subtitle="Manage saved drop-off locations"
-            onPress={() => router.push("/profile/addresses")}
-          />
-          <ProfileRow
-            title="Favourites"
-            subtitle="Your saved dishes"
+          <View className="h-[1px] w-full bg-chovia-border" />
+          <ProfileMenuRow
+            icon={<HeartIcon size={20} color={COLORS.deep} />}
+            title="Favorites"
+            subtitle="See your saved dishes"
             onPress={() => router.push("/profile/favorites")}
           />
-          <ProfileRow
-            title="Notifications"
-            subtitle="Order updates and alerts"
-            onPress={() => router.push("/profile/notifications")}
+          <View className="h-[1px] w-full bg-chovia-border" />
+          <ProfileMenuRow
+            icon={<PinIcon size={20} color={COLORS.deep} />}
+            title="Addresses"
+            subtitle="Manage your delivery locations"
+            onPress={() => router.push("/profile/addresses")}
           />
-          <ProfileRow
+          <View className="h-[1px] w-full bg-chovia-border" />
+          <ProfileMenuRow
+            icon={<CardIcon size={20} color={COLORS.deep} />}
             title="Payment Methods"
-            subtitle="Paystack Checkout (no stored cards on server)"
+            subtitle="Paystack Checkout"
             onPress={() =>
               Alert.alert(
                 "Payment Methods",
-                "CHOVIA processes all payments securely per checkout session via Paystack. Saved card tokenization is not yet enabled on the backend."
+                "CHOVIA processes all payments securely per checkout session via Paystack."
               )
             }
           />
-          <ProfileRow
-            title="Help & Support"
-            subtitle="FAQs and customer assistance"
-            onPress={() => router.push("/profile/help")}
-          />
         </View>
 
-        <View className="mt-2">
-          <Button label="Log out" variant="secondary" onPress={handleLogout} />
+        {/* Help & Support Card */}
+        <View style={styles.card} className="p-3">
+          <ProfileMenuRow
+            icon={<HelpQuestionIcon size={20} color={COLORS.deep} />}
+            title="Help & Support"
+            subtitle="Contact us or FAQs"
+            onPress={() => router.push("/profile/help")}
+          />
         </View>
       </ScrollView>
     </SafeAreaView>
   );
 }
+
+const styles = StyleSheet.create({
+  circleBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 99,
+    backgroundColor: "#FFFFFF",
+    alignItems: "center",
+    justifyContent: "center",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.07,
+    shadowRadius: 3,
+    elevation: 2,
+  },
+  card: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 16,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.08,
+    shadowRadius: 8,
+    elevation: 3,
+  },
+});

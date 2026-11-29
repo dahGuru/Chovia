@@ -1,48 +1,64 @@
-import { cn } from "../tokens.js";
+import { CHOVIA_BRAND_ASSETS, cn } from "../tokens.js";
 
 export interface BrandMarkProps {
   portalLabel?: string | undefined;
   inverted?: boolean | undefined;
+  variant?: "lockup" | "wordmark" | undefined;
+  size?: "sm" | "md" | "lg" | undefined;
   className?: string | undefined;
 }
 
-export function BrandMark({ portalLabel, inverted = false, className }: BrandMarkProps) {
+const LOCKUP_SIZE_CLASSES: Record<NonNullable<BrandMarkProps["size"]>, string> = {
+  sm: "h-8 w-auto max-w-full",
+  md: "h-10 w-auto max-w-full",
+  lg: "h-11 w-auto max-w-full",
+};
+
+const WORDMARK_SIZE_CLASSES: Record<NonNullable<BrandMarkProps["size"]>, string> = {
+  sm: "h-6 w-auto max-w-full",
+  md: "h-7 w-auto max-w-full",
+  lg: "h-9 w-auto max-w-full",
+};
+
+export function BrandMark({
+  portalLabel,
+  inverted = false,
+  variant = "lockup",
+  size = "md",
+  className,
+}: BrandMarkProps) {
+  const src =
+    variant === "wordmark"
+      ? CHOVIA_BRAND_ASSETS.wordmarkSvg
+      : inverted
+        ? CHOVIA_BRAND_ASSETS.lockupDark
+        : CHOVIA_BRAND_ASSETS.lockupLight;
+
+  const imgClass =
+    variant === "wordmark"
+      ? cn(WORDMARK_SIZE_CLASSES[size], inverted && "brightness-0 invert")
+      : LOCKUP_SIZE_CLASSES[size];
+
   return (
-    <div className={cn("inline-flex items-center gap-2.5", className)}>
-      <div
-        className={cn(
-          "flex h-9 w-9 items-center justify-center rounded-xl font-bold tracking-tight shadow-sm",
-          inverted ? "bg-white/10 text-white" : "bg-[#235347] text-white"
-        )}
-      >
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <path
-            d="M12 3C7.03 3 3 7.03 3 12s4.03 9 9 9c2.8 0 5.3-1.28 6.95-3.28l-2.4-1.92A6 6 0 1 1 16.5 8.18l2.42-1.92C17.27 4.26 14.78 3 12 3Z"
-            fill="currentColor"
-          />
-          <circle cx="18" cy="12" r="2.2" fill="#D4AF37" />
-        </svg>
-      </div>
-      <div className="flex flex-col">
+    <div className={cn("inline-flex max-w-full flex-wrap items-center gap-2.5 select-none", className)}>
+      <img
+        src={src}
+        alt="Chovia — Food around you. Made easy."
+        style={{ aspectRatio: variant === "wordmark" ? "85 / 31" : "474 / 159" }}
+        className={cn("shrink-0 object-contain", imgClass)}
+      />
+      {portalLabel && (
         <span
           className={cn(
-            "text-base font-extrabold tracking-tight leading-none",
-            inverted ? "text-white" : "text-[#0D2621]"
+            "inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.14em] whitespace-nowrap",
+            inverted
+              ? "border-white/20 bg-white/10 text-[#E5C965]"
+              : "border-[#235347]/20 bg-[#235347]/8 text-[#235347]"
           )}
         >
-          CHOVIA
+          {portalLabel}
         </span>
-        {portalLabel && (
-          <span
-            className={cn(
-              "mt-1 text-[11px] font-semibold uppercase tracking-[0.14em] leading-none",
-              inverted ? "text-[#D4AF37]" : "text-[#235347]"
-            )}
-          >
-            {portalLabel}
-          </span>
-        )}
-      </div>
+      )}
     </div>
   );
 }

@@ -5,6 +5,8 @@ export const createAddressRequestSchema = z
   .object({
     label: z.string().min(1, "Label is required (e.g. Home, Work)").max(50).trim(),
     addressText: z.string().min(5, "Address text must be at least 5 characters").max(255).trim(),
+    placeId: z.string().trim().min(1).max(255).nullable().optional(),
+    placeProvider: z.enum(["GOOGLE", "GEOAPIFY", "OSM"]).nullable().optional(),
     latitude: z
       .number()
       .min(GEOSPATIAL_CONSTRAINTS.latitude.min)
@@ -23,6 +25,8 @@ export const updateAddressRequestSchema = z
   .object({
     label: z.string().min(1).max(50).optional(),
     addressText: z.string().min(5).max(255).optional(),
+    placeId: z.string().trim().min(1).max(255).nullable().optional(),
+    placeProvider: z.enum(["GOOGLE", "GEOAPIFY", "OSM"]).nullable().optional(),
     latitude: z
       .number()
       .min(GEOSPATIAL_CONSTRAINTS.latitude.min)
@@ -44,6 +48,8 @@ export const addressResponseSchema = z
     id: z.string().uuid(),
     label: z.string(),
     addressText: z.string(),
+    placeId: z.string().nullable().optional(),
+    placeProvider: z.string().nullable().optional(),
     latitude: z.number(),
     longitude: z.number(),
     isDefault: z.boolean(),

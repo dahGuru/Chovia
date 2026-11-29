@@ -1,47 +1,75 @@
+@import "maplibre-gl/dist/maplibre-gl.css";
+
 @theme {
-  --color-chovia-green: #235347;
+  --font-sans: var(--font-manrope), "Manrope", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --color-chovia-primary: #235347;
+  --color-chovia-primary-hover: #1b4137;
   --color-chovia-deep: #0d2621;
   --color-chovia-gold: #d4af37;
-  --color-chovia-background: #f5f7f6;
-  --color-chovia-card: #ffffff;
-  --color-chovia-muted: #52665f;
-  --color-chovia-subtle: #64786e;
+  --color-chovia-bg: #f5f7f6;
+  --color-chovia-surface: #ffffff;
   --color-chovia-border: #e2ebe6;
-  --color-chovia-success: #10b981;
-  --color-chovia-warning: #f59e0b;
-  --color-chovia-error: #ef4444;
-  --font-sans: var(--font-manrope), "Manrope", system-ui, -apple-system, sans-serif;
+  --color-chovia-text: #0d2621;
+  --color-chovia-muted: #52665f;
 }
 
 :root {
   color-scheme: light;
-  --chovia-green: #235347;
-  --chovia-deep-green: #0d2621;
+  --chovia-primary: #235347;
+  --chovia-deep: #0d2621;
   --chovia-gold: #d4af37;
-  --chovia-background: #f5f7f6;
-  --chovia-card: #ffffff;
-  --chovia-muted: #52665f;
-  --chovia-subtle: #64786e;
+  --chovia-bg: #f5f7f6;
+  --chovia-surface: #ffffff;
   --chovia-border: #e2ebe6;
-  --chovia-success: #10b981;
-  --chovia-warning: #f59e0b;
-  --chovia-error: #ef4444;
 }
 
-* {
-  box-sizing: border-box;
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: #f5f7f6;
+    color: #0d2621;
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  ::selection {
+    background-color: rgba(35, 83, 71, 0.16);
+    color: #0d2621;
+  }
+
+  * {
+    border-color: #e2ebe6;
+  }
 }
 
-html,
-body {
-  min-height: 100%;
+.chovia-tabular {
+  font-variant-numeric: tabular-nums;
 }
 
-body {
-  margin: 0;
-  background: var(--chovia-background);
-  color: var(--chovia-deep-green);
-  font-family: var(--font-manrope), "Manrope", system-ui, -apple-system, sans-serif;
-  -webkit-font-smoothing: antialiased;
+.chovia-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(82, 102, 95, 0.25) transparent;
+}
+
+.chovia-scrollbar::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.chovia-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.chovia-scrollbar::-webkit-scrollbar-thumb {
+  border-radius: 9999px;
+  background-color: rgba(82, 102, 95, 0.25);
+}
+
+.chovia-scrollbar::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(82, 102, 95, 0.45);
 }

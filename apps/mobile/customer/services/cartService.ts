@@ -46,18 +46,30 @@ export const cartService = {
     return data;
   },
 
-  async addItem(payload: AddCartItemRequestDto): Promise<CartResponseDto> {
-    const { data } = await api.post<CartResponseDto>("/cart/items", payload);
+  async addItem(payload: AddCartItemRequestDto, addressId?: string): Promise<CartResponseDto> {
+    const { data } = await api.post<CartResponseDto>("/cart/items", payload, {
+      params: addressId ? { addressId } : undefined,
+    });
     return data;
   },
 
-  async updateItemQuantity(cartItemId: string, quantity: number): Promise<CartResponseDto> {
-    const { data } = await api.patch<CartResponseDto>(`/cart/items/${cartItemId}`, { quantity });
+  async updateItemQuantity(
+    cartItemId: string,
+    quantity: number,
+    addressId?: string
+  ): Promise<CartResponseDto> {
+    const { data } = await api.patch<CartResponseDto>(
+      `/cart/items/${cartItemId}`,
+      { quantity },
+      { params: addressId ? { addressId } : undefined }
+    );
     return data;
   },
 
-  async removeItem(cartItemId: string): Promise<CartResponseDto> {
-    const { data } = await api.delete<CartResponseDto>(`/cart/items/${cartItemId}`);
+  async removeItem(cartItemId: string, addressId?: string): Promise<CartResponseDto> {
+    const { data } = await api.delete<CartResponseDto>(`/cart/items/${cartItemId}`, {
+      params: addressId ? { addressId } : undefined,
+    });
     return data;
   },
 

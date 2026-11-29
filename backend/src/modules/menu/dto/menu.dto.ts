@@ -36,11 +36,12 @@ export type CategoryResponseDto = z.infer<typeof categoryResponseSchema>;
 export const createMenuItemRequestSchema = z
   .object({
     categoryId: z.string().uuid("Invalid category ID"),
+    globalCategoryId: z.string().uuid("Invalid global category ID").nullable().optional(),
     name: z.string().min(1, "Item name is required").max(100).trim(),
     description: z.string().max(500).optional(),
     priceMinor: z.number().int().positive("Price must be greater than 0"),
     maxQuantity: z.number().int().min(1).max(50).default(10),
-    imageUrl: z.string().url().optional(),
+    imageUrl: z.string().url().nullable().optional(),
     availability: z.enum(["AVAILABLE", "UNAVAILABLE"]).default("AVAILABLE"),
   })
   .strict();
@@ -50,11 +51,12 @@ export type CreateMenuItemRequestDto = z.infer<typeof createMenuItemRequestSchem
 export const updateMenuItemRequestSchema = z
   .object({
     categoryId: z.string().uuid().optional(),
+    globalCategoryId: z.string().uuid().nullable().optional(),
     name: z.string().min(1).max(100).optional(),
     description: z.string().max(500).optional(),
     priceMinor: z.number().int().positive().optional(),
     maxQuantity: z.number().int().min(1).max(50).optional(),
-    imageUrl: z.string().url().optional(),
+    imageUrl: z.string().url().nullable().optional(),
     availability: z.enum(["AVAILABLE", "UNAVAILABLE"]).optional(),
   })
   .strict();
@@ -73,6 +75,7 @@ export const menuItemResponseSchema = z
   .object({
     id: z.string().uuid(),
     categoryId: z.string().uuid(),
+    globalCategoryId: z.string().uuid().nullable().optional(),
     name: z.string(),
     description: z.string().nullable().optional(),
     priceMinor: z.number().int(),

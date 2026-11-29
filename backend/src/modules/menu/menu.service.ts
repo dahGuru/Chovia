@@ -1,5 +1,5 @@
 import { prisma } from "../../database/prisma.js";
-import { NotFoundError } from "../../common/errors/api-error.js";
+import { BadRequestError, NotFoundError } from "../../common/errors/api-error.js";
 import { formatCurrency } from "../../utils/money.js";
 import type {
   CreateCategoryRequestDto,
@@ -14,6 +14,7 @@ import type {
 interface MenuItemRecord {
   id: string;
   categoryId: string;
+  globalCategoryId?: string | null;
   name: string;
   description?: string | null;
   price: unknown;
@@ -28,6 +29,7 @@ function serializeMenuItem(item: MenuItemRecord): MenuItemResponseDto {
   return {
     id: item.id,
     categoryId: item.categoryId,
+    globalCategoryId: item.globalCategoryId ?? null,
     name: item.name,
     description: item.description ?? null,
     priceMinor,
@@ -166,8 +168,17 @@ export class MenuService {
       where: { id: dto.categoryId },
     });
 
-    if (!category || category.restaurantId !== restaurantId) {
+    if (!category || category.restaurantId !== restaurantId || category.isArchived) {
       throw new NotFoundError("Menu category not found for this restaurant");
+    }
+
+    if (dto.globalCategoryId) {
+      const globalCat = await prisma.globalCategory.findUnique({
+        where: { id: dto.globalCategoryId },
+      });
+      if (!globalCat || !globalCat.isActive) {
+        throw new BadRequestError("Selected global food/drink category is not active or does not exist");
+      }
     }
 
     const priceDecimal = dto.priceMinor / 100;
@@ -178,6 +189,7 @@ export class MenuService {
       maxQuantity: dto.maxQuantity,
       availability: dto.availability,
     };
+    if (dto.globalCategoryId !== undefined) data.globalCategoryId = dto.globalCategoryId;
     if (dto.description !== undefined) data.description = dto.description;
     if (dto.imageUrl !== undefined) data.imageUrl = dto.imageUrl;
 
@@ -202,8 +214,27 @@ export class MenuService {
       throw new NotFoundError("Menu item not found for this restaurant");
     }
 
+    if (dto.categoryId !== undefined && dto.categoryId !== item.categoryId) {
+      const targetCategory = await prisma.menuCategory.findUnique({
+        where: { id: dto.categoryId },
+      });
+      if (!targetCategory || targetCategory.restaurantId !== restaurantId || targetCategory.isArchived) {
+        throw new NotFoundError("Target menu category not found for this restaurant");
+      }
+    }
+
+    if (dto.globalCategoryId) {
+      const globalCat = await prisma.globalCategory.findUnique({
+        where: { id: dto.globalCategoryId },
+      });
+      if (!globalCat || !globalCat.isActive) {
+        throw new BadRequestError("Selected global food/drink category is not active or does not exist");
+      }
+    }
+
     const data: Record<string, unknown> = {};
     if (dto.categoryId !== undefined) data.categoryId = dto.categoryId;
+    if (dto.globalCategoryId !== undefined) data.globalCategoryId = dto.globalCategoryId;
     if (dto.name !== undefined) data.name = dto.name;
     if (dto.description !== undefined) data.description = dto.description;
     if (dto.priceMinor !== undefined) data.price = dto.priceMinor / 100;

@@ -36,6 +36,7 @@ function serializeUser(user: {
   id: string;
   email: string;
   name: string;
+  image?: string | null;
   role: "CUSTOMER" | "RESTAURANT_STAFF" | "RIDER" | "ADMIN";
   status: "ACTIVE" | "SUSPENDED" | "DEACTIVATED";
   emailVerified: boolean;
@@ -56,6 +57,7 @@ function serializeUser(user: {
     firstName,
     lastName,
     phone: user.phone,
+    image: user.image ?? null,
     createdAt: user.createdAt.toISOString(),
   };
 }

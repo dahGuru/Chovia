@@ -151,6 +151,16 @@ pnpm db:generate     # generate the Prisma client into backend/src/generated/pri
 
 Apply migrations with the Prisma CLI against your database using the schema at `database/prisma/schema.prisma` (config in `prisma7.config.ts`). Run destructive operations (resets, data deletion) only with explicit approval.
 
+### Provision the first administrator (Windows PowerShell)
+
+No public admin registration route exists. To create the initial `ADMIN` account interactively from Windows PowerShell (with hidden password entry and automatic `AuditLog` recording):
+
+```powershell
+pnpm db:bootstrap-admin
+```
+
+The CLI refuses to run if an `ADMIN` user already exists or if the entered email/phone conflicts with an existing user. Do not pass passwords as command arguments.
+
 ### Run
 
 ```bash

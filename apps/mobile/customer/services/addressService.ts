@@ -4,6 +4,7 @@ export interface AddressResponseDto {
   id: string;
   label: string;
   addressText: string;
+  placeId?: string | null;
   latitude: number;
   longitude: number;
   isDefault: boolean;
@@ -13,6 +14,7 @@ export interface AddressResponseDto {
 export interface CreateAddressRequestDto {
   label: string;
   addressText: string;
+  placeId?: string | null;
   latitude: number;
   longitude: number;
   isDefault?: boolean;

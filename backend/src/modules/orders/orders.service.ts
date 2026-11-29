@@ -9,8 +9,11 @@ import {
   formatCurrency,
   calculatePlatformFee,
   calculateDeliveryFee,
+  calculateRestaurantCommission,
+  calculateDeliveryCommission,
+  calculateRiderEarnings,
 } from "../../utils/money.js";
-import { googleMapsService } from "../../integrations/google-maps/google-maps.service.js";
+import { locationService } from "../locations/location.service.js";
 import type {
   CheckoutRequestDto,
   CancelOrderRequestDto,
@@ -26,8 +29,11 @@ interface OrderRecord {
   customerId: string;
   status: string;
   subtotal: unknown;
+  platformFee?: unknown;
   deliveryFee: unknown;
   totalAmount: unknown;
+  restaurantCommission?: unknown;
+  deliveryCommission?: unknown;
   deliveryAddressText: string;
   deliveryDistanceKm?: unknown;
   items?: Array<{
@@ -45,16 +51,70 @@ interface OrderRecord {
     createdAt: Date;
   }>;
   restaurant?: { name: string } | null;
+  customer?: {
+    firstName?: string | null;
+    lastName?: string | null;
+    user?: { phone?: string | null } | null;
+  } | null;
+  delivery?: {
+    status?: string | null;
+    choviaCommission?: unknown;
+    riderEarnings?: unknown;
+    rider?: {
+      firstName?: string | null;
+      lastName?: string | null;
+    } | null;
+  } | null;
+  refunds?: Array<{ amount: unknown; status: string }>;
   payment?: { status: string } | null;
   rejectionReason?: string | null;
   cancelledReason?: string | null;
   createdAt: Date;
 }
 
-function serializeOrder(order: OrderRecord): OrderResponseDto {
+export function serializeOrder(order: OrderRecord): OrderResponseDto {
   const subtotalMinor = Math.round(Number(order.subtotal) * 100);
   const deliveryFeeMinor = Math.round(Number(order.deliveryFee) * 100);
   const totalAmountMinor = Math.round(Number(order.totalAmount) * 100);
+  // Preserve historical snapshot stored on Order.platformFee; fall back to charged delta only for legacy mocks
+  const platformFeeMinor =
+    order.platformFee !== undefined && order.platformFee !== null
+      ? Math.round(Number(order.platformFee) * 100)
+      : Math.max(0, totalAmountMinor - subtotalMinor - deliveryFeeMinor);
+  const restaurantCommissionMinor =
+    order.restaurantCommission !== undefined && order.restaurantCommission !== null
+      ? Math.round(Number(order.restaurantCommission) * 100)
+      : undefined;
+  const restaurantNetMinor =
+    restaurantCommissionMinor !== undefined
+      ? Math.max(0, subtotalMinor - restaurantCommissionMinor)
+      : undefined;
+  const deliveryCommissionMinor =
+    order.deliveryCommission !== undefined && order.deliveryCommission !== null
+      ? Math.round(Number(order.deliveryCommission) * 100)
+      : order.delivery?.choviaCommission !== undefined && order.delivery?.choviaCommission !== null
+        ? Math.round(Number(order.delivery.choviaCommission) * 100)
+        : undefined;
+  const riderEarningsMinor =
+    order.delivery?.riderEarnings !== undefined && order.delivery?.riderEarnings !== null
+      ? Math.round(Number(order.delivery.riderEarnings) * 100)
+      : deliveryCommissionMinor !== undefined
+        ? calculateRiderEarnings(deliveryFeeMinor, deliveryCommissionMinor)
+        : undefined;
+
+  const refundedAmountMinor = order.refunds
+    ? order.refunds
+        .filter((r) => r.status === "REFUNDED")
+        .reduce((sum, r) => sum + Math.round(Number(r.amount) * 100), 0)
+    : undefined;
+
+  const customerName = order.customer
+    ? `${order.customer.firstName || ""} ${order.customer.lastName || ""}`.trim() || null
+    : undefined;
+  const customerPhone = order.customer?.user?.phone ?? undefined;
+  const riderName = order.delivery?.rider
+    ? `${order.delivery.rider.firstName || ""} ${order.delivery.rider.lastName || ""}`.trim() || null
+    : undefined;
 
   const items = (order.items || []).map((item) => {
     const unitPriceMinor = Math.round(Number(item.unitPrice) * 100);
@@ -84,15 +144,46 @@ function serializeOrder(order: OrderRecord): OrderResponseDto {
     restaurantId: order.restaurantId,
     restaurantName: order.restaurant?.name || "Restaurant",
     customerId: order.customerId,
+    ...(customerName !== undefined ? { customerName } : {}),
+    ...(customerPhone !== undefined ? { customerPhone } : {}),
     status: order.status,
     subtotalMinor,
     subtotalFormatted: formatCurrency(subtotalMinor),
+    platformFeeMinor,
+    platformFeeFormatted: formatCurrency(platformFeeMinor),
     deliveryFeeMinor,
     deliveryFeeFormatted: formatCurrency(deliveryFeeMinor),
     totalAmountMinor,
     totalAmountFormatted: formatCurrency(totalAmountMinor),
+    ...(restaurantCommissionMinor !== undefined
+      ? {
+          restaurantCommissionMinor,
+          restaurantCommissionFormatted: formatCurrency(restaurantCommissionMinor),
+        }
+      : {}),
+    ...(restaurantNetMinor !== undefined
+      ? {
+          restaurantNetMinor,
+          restaurantNetFormatted: formatCurrency(restaurantNetMinor),
+        }
+      : {}),
+    ...(deliveryCommissionMinor !== undefined
+      ? {
+          deliveryCommissionMinor,
+          deliveryCommissionFormatted: formatCurrency(deliveryCommissionMinor),
+        }
+      : {}),
+    ...(riderEarningsMinor !== undefined
+      ? {
+          riderEarningsMinor,
+          riderEarningsFormatted: formatCurrency(riderEarningsMinor),
+        }
+      : {}),
     deliveryAddressText: order.deliveryAddressText,
     deliveryDistanceKm: order.deliveryDistanceKm ? Number(order.deliveryDistanceKm) : null,
+    ...(order.delivery ? { deliveryStatus: order.delivery.status ?? null } : {}),
+    ...(riderName !== undefined ? { riderName } : {}),
+    ...(refundedAmountMinor !== undefined ? { refundedAmountMinor } : {}),
     items,
     statusHistory,
     paymentStatus: order.payment?.status,
@@ -156,8 +247,8 @@ export class OrdersService {
       throw new NotFoundError("Delivery address not found");
     }
 
-    // Distance and delivery fee calculations via Google Maps Routes API (or fallback)
-    const route = await googleMapsService.calculateRoute(
+    // Distance and delivery fee calculations via active mapping provider
+    const route = await locationService.calculateRoute(
       { latitude: Number(restaurant.latitude), longitude: Number(restaurant.longitude) },
       { latitude: Number(address.latitude), longitude: Number(address.longitude) }
     );
@@ -186,8 +277,8 @@ export class OrdersService {
     const totalAmountMinor = subtotalMinor + deliveryFeeMinor + platformFeeMinor;
 
     // Platform commissions
-    const restaurantCommissionMinor = Math.round(subtotalMinor * 0.15); // 15% commission
-    const deliveryCommissionMinor = Math.round(deliveryFeeMinor * 0.20); // 20% delivery commission
+    const restaurantCommissionMinor = calculateRestaurantCommission(subtotalMinor);
+    const deliveryCommissionMinor = calculateDeliveryCommission(deliveryFeeMinor);
 
     const orderNumber = `CHV-${Date.now().toString().slice(-6)}-${Math.floor(1000 + Math.random() * 9000)}`;
 
@@ -201,6 +292,7 @@ export class OrdersService {
           addressId: address.id,
           status: "PENDING_PAYMENT",
           subtotal: subtotalMinor / 100,
+          platformFee: platformFeeMinor / 100,
           deliveryFee: deliveryFeeMinor / 100,
           totalAmount: totalAmountMinor / 100,
           restaurantCommission: restaurantCommissionMinor / 100,
@@ -257,6 +349,10 @@ export class OrdersService {
       where.status = query.status;
     }
 
+    if (query.search?.trim()) {
+      where.orderNumber = { contains: query.search.trim(), mode: "insensitive" };
+    }
+
     if (userRole === "CUSTOMER") {
       const profile = await prisma.customerProfile.findUnique({ where: { userId } });
       if (!profile) return { items: [], total: 0, page: query.page, limit: query.limit, totalPages: 1 };
@@ -297,6 +393,22 @@ export class OrdersService {
           restaurant: true,
           payment: true,
           statusHistory: true,
+          customer: {
+            select: {
+              firstName: true,
+              lastName: true,
+              user: { select: { phone: true } },
+            },
+          },
+          delivery: {
+            select: {
+              status: true,
+              choviaCommission: true,
+              riderEarnings: true,
+              rider: { select: { firstName: true, lastName: true } },
+            },
+          },
+          refunds: { select: { amount: true, status: true } },
         },
         skip: (query.page - 1) * query.limit,
         take: query.limit,
@@ -320,7 +432,19 @@ export class OrdersService {
         items: true,
         restaurant: true,
         payment: true,
-        delivery: true,
+        customer: {
+          select: {
+            firstName: true,
+            lastName: true,
+            user: { select: { phone: true } },
+          },
+        },
+        delivery: {
+          include: {
+            rider: { select: { firstName: true, lastName: true } },
+          },
+        },
+        refunds: { select: { amount: true, status: true } },
         statusHistory: { orderBy: { createdAt: "asc" } },
       },
     });
@@ -394,7 +518,7 @@ export class OrdersService {
         },
       });
 
-      return tx.order.update({
+      const cancelledOrder = await tx.order.update({
         where: { id: orderId },
         data: {
           status: "CANCELLED",
@@ -408,6 +532,48 @@ export class OrdersService {
           statusHistory: true,
         },
       });
+
+      if (
+        (order.status === "CONFIRMED" || order.status === "PENDING") &&
+        "restaurantStaffMembership" in tx &&
+        tx.restaurantStaffMembership &&
+        typeof tx.restaurantStaffMembership.findMany === "function" &&
+        "notification" in tx &&
+        tx.notification &&
+        typeof tx.notification.createMany === "function"
+      ) {
+        const staffMembers = await tx.restaurantStaffMembership.findMany({
+          where: { restaurantId: order.restaurantId, status: "ACTIVE" },
+          select: { userId: true },
+        });
+        if (staffMembers.length > 0) {
+          await tx.notification.createMany({
+            data: staffMembers.map((m) => ({
+              userId: m.userId,
+              type: "ORDER_CANCELLED",
+              title: "Order Cancelled",
+              message: `Order #${order.orderNumber} was cancelled: ${dto.reason}`,
+              data: { orderId, restaurantId: order.restaurantId },
+            })),
+          });
+        }
+      }
+
+      if (userRole === "ADMIN" && "auditLog" in tx && tx.auditLog && typeof tx.auditLog.create === "function") {
+        await tx.auditLog.create({
+          data: {
+            actorUserId: userId,
+            action: "CANCEL",
+            entityType: "Order",
+            entityId: orderId,
+            before: { status: order.status },
+            after: { status: "CANCELLED" },
+            metadata: { reason: dto.reason },
+          },
+        });
+      }
+
+      return cancelledOrder;
     });
 
     return serializeOrder(updated);

@@ -6,6 +6,7 @@ import {
 } from "../../common/errors/api-error.js";
 import { formatCurrency } from "../../utils/money.js";
 import { validateRiderEligibility } from "./delivery-eligibility.js";
+import { assertNigerianCoordinates } from "../locations/nigeria-bounds.js";
 import type {
   UpdateRiderStatusDto,
   UpdateRiderLocationDto,
@@ -26,6 +27,8 @@ interface DeliveryWithOrder {
     restaurant: { name: string; address: string };
   };
   deliveryDistanceKm?: unknown;
+  deliveryFee?: unknown;
+  choviaCommission?: unknown;
   riderEarnings: unknown;
   status: string;
   assignedAt?: Date | null;
@@ -36,6 +39,14 @@ interface DeliveryWithOrder {
 
 function serializeDelivery(delivery: DeliveryWithOrder): DeliveryResponseDto {
   const riderEarningsMinor = Math.round(Number(delivery.riderEarnings) * 100);
+  const deliveryFeeMinor =
+    delivery.deliveryFee !== undefined && delivery.deliveryFee !== null
+      ? Math.round(Number(delivery.deliveryFee) * 100)
+      : undefined;
+  const deliveryCommissionMinor =
+    delivery.choviaCommission !== undefined && delivery.choviaCommission !== null
+      ? Math.round(Number(delivery.choviaCommission) * 100)
+      : undefined;
 
   return {
     id: delivery.id,
@@ -45,6 +56,18 @@ function serializeDelivery(delivery: DeliveryWithOrder): DeliveryResponseDto {
     restaurantAddress: delivery.order.restaurant.address,
     deliveryAddressText: delivery.order.deliveryAddressText,
     distanceKm: delivery.deliveryDistanceKm ? Number(delivery.deliveryDistanceKm) : null,
+    ...(deliveryFeeMinor !== undefined
+      ? {
+          deliveryFeeMinor,
+          deliveryFeeFormatted: formatCurrency(deliveryFeeMinor),
+        }
+      : {}),
+    ...(deliveryCommissionMinor !== undefined
+      ? {
+          deliveryCommissionMinor,
+          deliveryCommissionFormatted: formatCurrency(deliveryCommissionMinor),
+        }
+      : {}),
     riderEarningsMinor,
     riderEarningsFormatted: formatCurrency(riderEarningsMinor),
     status: delivery.status,
@@ -138,6 +161,11 @@ export class DeliveryService {
         );
       }
 
+      assertNigerianCoordinates(
+        { latitude: dto.latitude, longitude: dto.longitude },
+        "rider status"
+      );
+
       const hasActiveDelivery = rider.deliveries.length > 0;
       const updated = await prisma.riderProfile.update({
         where: { id: rider.id },
@@ -198,6 +226,11 @@ export class DeliveryService {
     if (rider.status !== "ACTIVE") {
       throw new ForbiddenError(`Cannot update location while rider profile status is ${rider.status}`);
     }
+
+    assertNigerianCoordinates(
+      { latitude: dto.latitude, longitude: dto.longitude },
+      "rider location"
+    );
 
     const updated = await prisma.riderProfile.update({
       where: { id: rider.id },
@@ -598,11 +631,24 @@ export class DeliveryService {
 
     let riderInfo = null;
     if (order.delivery?.rider) {
+      const r = order.delivery.rider;
+      const lastLocationUpdatedAt = r.lastLocationUpdatedAt
+        ? r.lastLocationUpdatedAt.toISOString()
+        : null;
+      const STALE_THRESHOLD_MS = 2 * 60 * 1000;
+      const isLocationStale =
+        !r.lastLocationUpdatedAt ||
+        Date.now() - r.lastLocationUpdatedAt.getTime() > STALE_THRESHOLD_MS;
+
       riderInfo = {
-        name: `${order.delivery.rider.firstName} ${order.delivery.rider.lastName}`.trim(),
-        phone: order.delivery.rider.user.phone,
-        vehicleType: order.delivery.rider.vehicleType,
-        vehiclePlateNumber: order.delivery.rider.vehiclePlateNumber,
+        name: `${r.firstName} ${r.lastName}`.trim(),
+        phone: r.user.phone,
+        vehicleType: r.vehicleType,
+        vehiclePlateNumber: r.vehiclePlateNumber,
+        lastLatitude: r.lastLatitude !== null ? Number(r.lastLatitude) : null,
+        lastLongitude: r.lastLongitude !== null ? Number(r.lastLongitude) : null,
+        lastLocationUpdatedAt,
+        isLocationStale,
       };
     }
 

@@ -40,6 +40,9 @@ export const cartRoutes: FastifyPluginAsync = async (fastify) => {
         description: "Add item to customer cart (enforces one-restaurant rule)",
         tags: ["Cart"],
         security: [{ bearerAuth: [] }],
+        querystring: z.object({
+          addressId: z.string().uuid().optional(),
+        }),
         body: addCartItemRequestSchema,
         response: {
           200: cartResponseSchema,
@@ -47,8 +50,9 @@ export const cartRoutes: FastifyPluginAsync = async (fastify) => {
       },
     },
     async (request, reply) => {
+      const q = request.query as { addressId?: string };
       const body = addCartItemRequestSchema.parse(request.body);
-      const cart = await cartService.addItem(request.user.id, body);
+      const cart = await cartService.addItem(request.user.id, body, q.addressId);
       return reply.status(200).send(cart);
     }
   );
@@ -61,6 +65,9 @@ export const cartRoutes: FastifyPluginAsync = async (fastify) => {
         tags: ["Cart"],
         security: [{ bearerAuth: [] }],
         params: z.object({ id: z.string().uuid() }),
+        querystring: z.object({
+          addressId: z.string().uuid().optional(),
+        }),
         body: updateCartItemRequestSchema,
         response: {
           200: cartResponseSchema,
@@ -69,8 +76,9 @@ export const cartRoutes: FastifyPluginAsync = async (fastify) => {
     },
     async (request, reply) => {
       const { id } = request.params as { id: string };
+      const q = request.query as { addressId?: string };
       const body = updateCartItemRequestSchema.parse(request.body);
-      const cart = await cartService.updateItemQuantity(request.user.id, id, body);
+      const cart = await cartService.updateItemQuantity(request.user.id, id, body, q.addressId);
       return reply.status(200).send(cart);
     }
   );
@@ -83,6 +91,9 @@ export const cartRoutes: FastifyPluginAsync = async (fastify) => {
         tags: ["Cart"],
         security: [{ bearerAuth: [] }],
         params: z.object({ id: z.string().uuid() }),
+        querystring: z.object({
+          addressId: z.string().uuid().optional(),
+        }),
         response: {
           200: cartResponseSchema,
         },
@@ -90,7 +101,8 @@ export const cartRoutes: FastifyPluginAsync = async (fastify) => {
     },
     async (request, reply) => {
       const { id } = request.params as { id: string };
-      const cart = await cartService.removeItem(request.user.id, id);
+      const q = request.query as { addressId?: string };
+      const cart = await cartService.removeItem(request.user.id, id, q.addressId);
       return reply.status(200).send(cart);
     }
   );

@@ -20,6 +20,7 @@ interface AdminAuthState {
 }
 
 let inFlightHydration: Promise<void> | null = null;
+let inFlightRefresh: Promise<string | null> | null = null;
 
 async function callAdminBff<T>(path: string, body?: unknown): Promise<T> {
   const res = await fetch(path, {
@@ -66,21 +67,31 @@ export const useAdminAuthStore = create<AdminAuthState>((set, get) => ({
     }),
 
   refreshAccessToken: async () => {
-    try {
-      const data = await callAdminBff<{ accessToken: string; user: PortalAuthUser }>(
-        "/api/auth/refresh"
-      );
-      set({
-        accessToken: data.accessToken,
-        user: data.user,
-        isAuthenticated: true,
-        isHydrated: true,
-      });
-      return data.accessToken;
-    } catch {
-      get().clearSession();
-      return null;
+    if (inFlightRefresh) {
+      return inFlightRefresh;
     }
+
+    inFlightRefresh = (async () => {
+      try {
+        const data = await callAdminBff<{ accessToken: string; user: PortalAuthUser }>(
+          "/api/auth/refresh"
+        );
+        set({
+          accessToken: data.accessToken,
+          user: data.user,
+          isAuthenticated: true,
+          isHydrated: true,
+        });
+        return data.accessToken;
+      } catch {
+        get().clearSession();
+        return null;
+      } finally {
+        inFlightRefresh = null;
+      }
+    })();
+
+    return inFlightRefresh;
   },
 
   hydrate: async () => {

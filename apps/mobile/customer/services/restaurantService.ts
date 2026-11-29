@@ -5,6 +5,8 @@ export const restaurantResponseSchema = z.object({
   id: z.string().uuid(),
   name: z.string(),
   description: z.string().nullable().optional(),
+  logoUrl: z.string().nullable().optional(),
+  coverImageUrl: z.string().nullable().optional(),
   phone: z.string(),
   email: z.string().nullable().optional(),
   address: z.string(),

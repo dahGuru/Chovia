@@ -7,6 +7,24 @@
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "newArchEnabled": true,
+    "ios": {
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "CHOVIA Rider uses your location to verify your operating zone and dispatch nearby delivery orders while you are online.",
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "CHOVIA Rider uses background location while you are online or on an active delivery so customers and dispatchers can track delivery progress.",
+        "UIBackgroundModes": [
+          "location"
+        ]
+      }
+    },
+    "android": {
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_BACKGROUND_LOCATION",
+        "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_LOCATION"
+      ]
+    },
     "plugins": [
       "expo-router",
       "expo-status-bar",
@@ -15,10 +33,21 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "CHOVIA Rider uses your location to verify your operating zone and dispatch nearby delivery orders while you are online."
+          "locationWhenInUsePermission": "CHOVIA Rider uses your location to verify your operating zone and dispatch nearby delivery orders while you are online.",
+          "locationAlwaysAndWhenInUsePermission": "CHOVIA Rider uses background location while you are online or on an active delivery so customers and dispatchers can track delivery progress.",
+          "isAndroidBackgroundLocationEnabled": true,
+          "isIosBackgroundLocationEnabled": true
         }
       ],
-      "expo-document-picker"
+      "expo-document-picker",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "CHOVIA Rider needs access to your photos so you can upload a profile picture."
+        }
+      ],
+      "@maplibre/maplibre-react-native",
+      "react-native-maps"
     ],
     "experiments": {
       "typedRoutes": true

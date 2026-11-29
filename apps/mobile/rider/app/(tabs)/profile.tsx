@@ -1,5 +1,5 @@
-import React from "react";
-import { Alert, ScrollView, Text, TouchableOpacity, View } from "react-native";
+import React, { useEffect, useState } from "react";
+import { Alert, Image, ScrollView, Text, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router } from "expo-router";
 import { Button } from "../../components/Button";
@@ -31,6 +31,11 @@ export default function RiderProfileScreen() {
   const user = useAuthStore((s) => s.user);
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const logout = useAuthStore((s) => s.logout);
+  const [avatarError, setAvatarError] = useState(false);
+
+  useEffect(() => {
+    setAvatarError(false);
+  }, [user?.image]);
 
   if (!isAuthenticated || !user) {
     return (
@@ -69,11 +74,20 @@ export default function RiderProfileScreen() {
         <Text className="font-manrope-bold text-[24px] text-chovia-deep">Profile</Text>
 
         <View className="flex-row items-center gap-4 rounded-[20px] bg-chovia-card p-4">
-          <View className="h-14 w-14 items-center justify-center rounded-full bg-chovia-green">
-            <Text className="font-manrope-bold text-[20px] text-white">
-              {fullName.charAt(0).toUpperCase()}
-            </Text>
-          </View>
+          {user.image && !avatarError ? (
+            <Image
+              source={{ uri: user.image }}
+              onError={() => setAvatarError(true)}
+              className="h-14 w-14 rounded-full bg-chovia-background"
+              resizeMode="cover"
+            />
+          ) : (
+            <View className="h-14 w-14 items-center justify-center rounded-full bg-chovia-green">
+              <Text className="font-manrope-bold text-[20px] text-white">
+                {fullName.charAt(0).toUpperCase()}
+              </Text>
+            </View>
+          )}
           <View className="flex-1">
             <Text className="font-manrope-bold text-[17px] text-chovia-deep">{fullName}</Text>
             <Text className="font-manrope text-[13px] text-chovia-muted">{user.email}</Text>

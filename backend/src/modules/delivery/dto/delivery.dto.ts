@@ -89,6 +89,10 @@ export const deliveryResponseSchema = z
     restaurantAddress: z.string(),
     deliveryAddressText: z.string(),
     distanceKm: z.number().nullable().optional(),
+    deliveryFeeMinor: z.number().int().optional(),
+    deliveryFeeFormatted: z.string().optional(),
+    deliveryCommissionMinor: z.number().int().optional(),
+    deliveryCommissionFormatted: z.string().optional(),
     riderEarningsMinor: z.number().int(),
     riderEarningsFormatted: z.string(),
     status: z.string(),
@@ -145,6 +149,10 @@ export const deliveryTrackingResponseSchema = z
         phone: z.string(),
         vehicleType: z.string().nullable().optional(),
         vehiclePlateNumber: z.string().nullable().optional(),
+        lastLatitude: z.number().nullable().optional(),
+        lastLongitude: z.number().nullable().optional(),
+        lastLocationUpdatedAt: z.string().nullable().optional(),
+        isLocationStale: z.boolean().optional(),
       })
       .nullable()
       .optional(),

@@ -16,17 +16,17 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   primary:
-    "bg-[#235347] text-white hover:bg-[#1b4137] focus-visible:ring-[#235347]/40 border border-transparent",
+    "bg-[#235347] text-white shadow-[0_1px_2px_rgba(13,38,33,0.16)] hover:bg-[#1b4137] active:translate-y-[0.5px] focus-visible:ring-[#235347]/40 border border-transparent",
   secondary:
-    "bg-[#0D2621] text-white hover:bg-[#173a32] focus-visible:ring-[#0D2621]/40 border border-transparent",
+    "bg-[#0D2621] text-white shadow-[0_1px_2px_rgba(13,38,33,0.2)] hover:bg-[#173a32] active:translate-y-[0.5px] focus-visible:ring-[#0D2621]/40 border border-transparent",
   gold:
-    "bg-[#D4AF37] text-[#0D2621] hover:bg-[#c39f2d] focus-visible:ring-[#D4AF37]/40 border border-transparent font-semibold",
+    "bg-[#D4AF37] text-[#0D2621] shadow-[0_1px_2px_rgba(13,38,33,0.12)] hover:bg-[#c5a02c] active:translate-y-[0.5px] focus-visible:ring-[#D4AF37]/45 border border-transparent font-semibold",
   outline:
-    "bg-white text-[#0D2621] border border-[#E2EBE6] hover:bg-[#F5F7F6] focus-visible:ring-[#235347]/30",
+    "bg-white text-[#0D2621] border border-[#D4DFD9] shadow-[0_1px_2px_rgba(13,38,33,0.03)] hover:bg-[#F5F7F6] hover:border-[#BCCBC3] focus-visible:ring-[#235347]/30",
   ghost:
-    "bg-transparent text-[#52665F] hover:bg-[#E2EBE6]/60 hover:text-[#0D2621] border border-transparent focus-visible:ring-[#235347]/30",
+    "bg-transparent text-[#52665F] hover:bg-[#E2EBE6]/65 hover:text-[#0D2621] border border-transparent focus-visible:ring-[#235347]/30",
   danger:
-    "bg-[#EF4444] text-white hover:bg-[#dc2626] focus-visible:ring-[#EF4444]/40 border border-transparent",
+    "bg-[#DC2626] text-white shadow-[0_1px_2px_rgba(220,38,38,0.22)] hover:bg-[#B91C1C] active:translate-y-[0.5px] focus-visible:ring-[#EF4444]/40 border border-transparent",
 };
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {
@@ -54,7 +54,7 @@ export function Button({
       type={type}
       disabled={isDisabled}
       className={cn(
-        "inline-flex items-center justify-center font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-55 cursor-pointer",
+        "inline-flex items-center justify-center font-semibold transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 disabled:pointer-events-none disabled:opacity-50 cursor-pointer whitespace-nowrap",
         VARIANT_CLASSES[variant],
         SIZE_CLASSES[size],
         className

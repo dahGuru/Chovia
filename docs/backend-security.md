@@ -154,3 +154,24 @@ Location: [backend/src/config/env.ts](file:///C:/Users/HP/Videos/WEB DEV 1.0/Foo
 - **Loopback & IPv6 Rejection:** Rejects `localhost`, `127.0.0.1`, `::1`, and `[::1]` for `DATABASE_URL` and `REDIS_URL` in staging and production.
 - **Expo Access Token Enforcement:** Requires a non-empty `EXPO_ACCESS_TOKEN` in staging and production to prevent unauthenticated push dispatch.
 - **Strict Query String Rejection:** Rejects Redis connection URLs containing query parameters (`url.search`), requiring explicit configuration of connection options and TLS certificates.
+
+---
+
+## 10. First-Administrator CLI Bootstrap
+
+Location: [backend/scripts/bootstrap-admin.ts](file:///C:/Users/HP/Videos/WEB%20DEV%201.0/Food%20Delivery/Chovia/backend/scripts/bootstrap-admin.ts)
+
+CHOVIA intentionally exposes **no** public HTTP registration endpoint for `ADMIN` users. The initial administrator must be provisioned from an interactive local terminal using the CLI-only bootstrap script:
+
+```powershell
+pnpm db:bootstrap-admin
+# or directly inside backend workspace:
+pnpm --filter @chovia/backend bootstrap:admin
+```
+
+Security controls enforced by the bootstrap CLI:
+- **Zero-Admin Precondition:** Aborts immediately before prompting and again inside the database transaction if any `User` with `role = ADMIN` already exists.
+- **Interactive Hidden Password Entry:** Requires an interactive TTY (`stdin.isTTY && stdout.isTTY`) and disables terminal echo via raw mode while reading and confirming the password.
+- **Conflict Refusal:** Rejects any email or phone already belonging to an existing user without modifying existing accounts.
+- **Verified Initial State & Audit Trail:** Persists `role: "ADMIN"`, `status: "ACTIVE"`, `emailVerified: true`, `emailVerifiedAt`, `bcrypt` password hash, and a matching `AuditLog` (`action: "CREATE"`, `entityType: "User"`, `metadata: { source: "cli_bootstrap" }`) inside a single Prisma transaction.
+- **No Credential Leakage:** Never accepts credentials via CLI flags, never reads or prints `.env` files, and never prints passwords, hashes, or tokens to stdout/logs.

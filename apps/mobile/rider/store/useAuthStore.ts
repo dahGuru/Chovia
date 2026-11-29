@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { ApiClientError, registerUnauthorizedHandler } from "../services/api";
 import { authService, type LoginRequestDto, type UserResponseDto } from "../services/authService";
+import { locationService } from "../services/locationService";
 import { tokenStorage } from "../services/tokenStorage";
 import { useRiderStore } from "./useRiderStore";
 
@@ -97,6 +98,7 @@ export const useAuthStore = create<AuthState>((set) => {
           await authService.logout(refreshToken).catch(() => undefined);
         }
       } finally {
+        await locationService.stopBackgroundLocationUpdates().catch(() => undefined);
         await tokenStorage.clearTokens();
         useRiderStore.getState().resetSessionState();
         set({

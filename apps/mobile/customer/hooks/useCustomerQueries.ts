@@ -5,16 +5,19 @@ import {
   type CreateAddressRequestDto,
   type UpdateAddressRequestDto,
 } from "../services/addressService";
-import { cartService, type AddCartItemRequestDto } from "../services/cartService";
+import { cartService, type AddCartItemRequestDto, type CartResponseDto } from "../services/cartService";
 import { orderService, type CheckoutRequestDto } from "../services/orderService";
 import { paymentService, type InitializePaymentRequestDto } from "../services/paymentService";
 import { restaurantService, type ListRestaurantsQuery } from "../services/restaurantService";
+import { taxonomyService } from "../services/taxonomyService";
 import { useAuthStore } from "../store/useAuthStore";
+import { useLocationStore } from "../store/useLocationStore";
 
 export const queryKeys = {
   restaurants: (q?: ListRestaurantsQuery) => ["restaurants", q] as const,
   restaurant: (id: string) => ["restaurant", id] as const,
   menu: (restaurantId: string) => ["menu", restaurantId] as const,
+  cuisines: ["taxonomy", "cuisines"] as const,
   cart: (addressId?: string | null) => ["cart", addressId ?? "default"] as const,
   addresses: ["addresses"] as const,
   orders: (status?: string) => ["orders", status ?? "all"] as const,
@@ -24,6 +27,14 @@ export const queryKeys = {
   notifications: ["notifications"] as const,
   profile: ["profile"] as const,
 };
+
+export function useCuisines() {
+  return useQuery({
+    queryKey: queryKeys.cuisines,
+    queryFn: () => taxonomyService.listCuisines(),
+    staleTime: 2 * 60_000,
+  });
+}
 
 export function useRestaurants(query?: ListRestaurantsQuery) {
   return useQuery({
@@ -57,12 +68,135 @@ export function useCart(addressId?: string | null) {
   });
 }
 
+function formatNgn(minor: number): string {
+  return `NGN ${(minor / 100).toFixed(2)}`;
+}
+
+function applyOptimisticCartPricing(cart: CartResponseDto, items: CartResponseDto["items"]): CartResponseDto {
+  let subtotalMinor = 0;
+  let itemCount = 0;
+  for (const item of items) {
+    subtotalMinor += item.itemTotalMinor;
+    itemCount += item.quantity;
+  }
+  const deliveryFeeMinor = items.length > 0 ? cart.pricing.deliveryFeeMinor : 0;
+  // Preserve server's platformFee policy ratio when optimistic (0 when platformFeeMinor was 0)
+  const platformFeeMinor =
+    items.length === 0
+      ? 0
+      : cart.pricing.platformFeeMinor === 0
+        ? 0
+        : Math.max(10_000, Math.round(subtotalMinor * 0.03));
+  const totalMinor = subtotalMinor + deliveryFeeMinor + platformFeeMinor;
+
+  return {
+    ...cart,
+    restaurantId: items.length > 0 ? (cart.restaurantId ?? null) : null,
+    restaurantName: items.length > 0 ? (cart.restaurantName ?? null) : null,
+    items,
+    itemCount,
+    pricing: {
+      ...cart.pricing,
+      subtotalMinor,
+      subtotalFormatted: formatNgn(subtotalMinor),
+      deliveryFeeMinor,
+      deliveryFeeFormatted: formatNgn(deliveryFeeMinor),
+      platformFeeMinor,
+      platformFeeFormatted: formatNgn(platformFeeMinor),
+      totalMinor,
+      totalFormatted: formatNgn(totalMinor),
+    },
+  };
+}
+
+export interface AddToCartInput extends AddCartItemRequestDto {
+  optimistic?: {
+    name: string;
+    priceMinor: number;
+    imageUrl?: string | null;
+    restaurantId: string;
+    restaurantName: string;
+  };
+}
+
 export function useAddToCart() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (payload: AddCartItemRequestDto) => cartService.addItem(payload),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["cart"] });
+    mutationKey: ["cart-mutation"],
+    mutationFn: (input: AddToCartInput) => {
+      const addressId = useLocationStore.getState().selectedAddressId ?? undefined;
+      return cartService.addItem(
+        {
+          menuItemId: input.menuItemId,
+          ...(input.quantity !== undefined ? { quantity: input.quantity } : {}),
+          ...(input.clearCartIfDifferentRestaurant !== undefined
+            ? { clearCartIfDifferentRestaurant: input.clearCartIfDifferentRestaurant }
+            : {}),
+        },
+        addressId
+      );
+    },
+    onMutate: async (input) => {
+      await qc.cancelQueries({ queryKey: ["cart"] });
+      const previousCarts = qc.getQueriesData<CartResponseDto>({ queryKey: ["cart"] });
+      const deltaQty = input.quantity ?? 1;
+
+      for (const [key, current] of previousCarts) {
+        if (!current) continue;
+        const existing = current.items.find((it) => it.menuItemId === input.menuItemId);
+        if (existing && !input.clearCartIfDifferentRestaurant) {
+          const nextItems = current.items.map((it) => {
+            if (it.menuItemId !== input.menuItemId) return it;
+            const nextQty = it.quantity + deltaQty;
+            const nextTotal = it.priceMinor * nextQty;
+            return {
+              ...it,
+              quantity: nextQty,
+              itemTotalMinor: nextTotal,
+              itemTotalFormatted: formatNgn(nextTotal),
+            };
+          });
+          qc.setQueryData<CartResponseDto>(key, applyOptimisticCartPricing(current, nextItems));
+        } else if (input.optimistic) {
+          const itemTotalMinor = input.optimistic.priceMinor * deltaQty;
+          const optimisticItem: CartResponseDto["items"][number] = {
+            id: `optimistic-${input.menuItemId}`,
+            menuItemId: input.menuItemId,
+            name: input.optimistic.name,
+            priceMinor: input.optimistic.priceMinor,
+            priceFormatted: formatNgn(input.optimistic.priceMinor),
+            quantity: deltaQty,
+            itemTotalMinor,
+            itemTotalFormatted: formatNgn(itemTotalMinor),
+            imageUrl: input.optimistic.imageUrl ?? null,
+            availability: "AVAILABLE",
+          };
+          const baseItems = input.clearCartIfDifferentRestaurant ? [] : current.items;
+          const nextCart = applyOptimisticCartPricing(
+            {
+              ...current,
+              restaurantId: input.optimistic.restaurantId,
+              restaurantName: input.optimistic.restaurantName,
+            },
+            [...baseItems, optimisticItem]
+          );
+          qc.setQueryData<CartResponseDto>(key, nextCart);
+        }
+      }
+
+      return { previousCarts };
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.previousCarts) {
+        for (const [key, data] of ctx.previousCarts) {
+          qc.setQueryData(key, data);
+        }
+      }
+    },
+    onSuccess: (serverCart) => {
+      if (qc.isMutating({ mutationKey: ["cart-mutation"] }) <= 1) {
+        qc.setQueriesData<CartResponseDto>({ queryKey: ["cart"] }, serverCart);
+      }
     },
   });
 }
@@ -70,10 +204,43 @@ export function useAddToCart() {
 export function useUpdateCartItem() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ itemId, quantity }: { itemId: string; quantity: number }) =>
-      cartService.updateItemQuantity(itemId, quantity),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["cart"] });
+    mutationKey: ["cart-mutation"],
+    mutationFn: ({ itemId, quantity }: { itemId: string; quantity: number }) => {
+      const addressId = useLocationStore.getState().selectedAddressId ?? undefined;
+      return cartService.updateItemQuantity(itemId, quantity, addressId);
+    },
+    onMutate: async ({ itemId, quantity }) => {
+      await qc.cancelQueries({ queryKey: ["cart"] });
+      const previousCarts = qc.getQueriesData<CartResponseDto>({ queryKey: ["cart"] });
+
+      for (const [key, current] of previousCarts) {
+        if (!current) continue;
+        const nextItems = current.items.map((it) => {
+          if (it.id !== itemId) return it;
+          const nextTotal = it.priceMinor * quantity;
+          return {
+            ...it,
+            quantity,
+            itemTotalMinor: nextTotal,
+            itemTotalFormatted: formatNgn(nextTotal),
+          };
+        });
+        qc.setQueryData<CartResponseDto>(key, applyOptimisticCartPricing(current, nextItems));
+      }
+
+      return { previousCarts };
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.previousCarts) {
+        for (const [key, data] of ctx.previousCarts) {
+          qc.setQueryData(key, data);
+        }
+      }
+    },
+    onSuccess: (serverCart) => {
+      if (qc.isMutating({ mutationKey: ["cart-mutation"] }) <= 1) {
+        qc.setQueriesData<CartResponseDto>({ queryKey: ["cart"] }, serverCart);
+      }
     },
   });
 }
@@ -81,9 +248,34 @@ export function useUpdateCartItem() {
 export function useRemoveCartItem() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (itemId: string) => cartService.removeItem(itemId),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["cart"] });
+    mutationKey: ["cart-mutation"],
+    mutationFn: (itemId: string) => {
+      const addressId = useLocationStore.getState().selectedAddressId ?? undefined;
+      return cartService.removeItem(itemId, addressId);
+    },
+    onMutate: async (itemId) => {
+      await qc.cancelQueries({ queryKey: ["cart"] });
+      const previousCarts = qc.getQueriesData<CartResponseDto>({ queryKey: ["cart"] });
+
+      for (const [key, current] of previousCarts) {
+        if (!current) continue;
+        const nextItems = current.items.filter((it) => it.id !== itemId);
+        qc.setQueryData<CartResponseDto>(key, applyOptimisticCartPricing(current, nextItems));
+      }
+
+      return { previousCarts };
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.previousCarts) {
+        for (const [key, data] of ctx.previousCarts) {
+          qc.setQueryData(key, data);
+        }
+      }
+    },
+    onSuccess: (serverCart) => {
+      if (qc.isMutating({ mutationKey: ["cart-mutation"] }) <= 1) {
+        qc.setQueriesData<CartResponseDto>({ queryKey: ["cart"] }, serverCart);
+      }
     },
   });
 }
@@ -91,9 +283,28 @@ export function useRemoveCartItem() {
 export function useClearCart() {
   const qc = useQueryClient();
   return useMutation({
+    mutationKey: ["cart-mutation"],
     mutationFn: () => cartService.clearCart(),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["cart"] });
+    onMutate: async () => {
+      await qc.cancelQueries({ queryKey: ["cart"] });
+      const previousCarts = qc.getQueriesData<CartResponseDto>({ queryKey: ["cart"] });
+
+      for (const [key, current] of previousCarts) {
+        if (!current) continue;
+        qc.setQueryData<CartResponseDto>(key, applyOptimisticCartPricing(current, []));
+      }
+
+      return { previousCarts };
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.previousCarts) {
+        for (const [key, data] of ctx.previousCarts) {
+          qc.setQueryData(key, data);
+        }
+      }
+    },
+    onSuccess: (serverCart) => {
+      qc.setQueriesData<CartResponseDto>({ queryKey: ["cart"] }, serverCart);
     },
   });
 }
@@ -175,7 +386,13 @@ export function useDeliveryTracking(orderId: string) {
     queryKey: queryKeys.tracking(orderId),
     queryFn: () => orderService.trackDelivery(orderId),
     enabled: isAuthenticated && Boolean(orderId),
-    refetchInterval: 10_000,
+    refetchInterval: (query) => {
+      const status = query.state.data?.deliveryStatus;
+      if (status === "ASSIGNED" || status === "OUT_FOR_DELIVERY") {
+        return 5_000;
+      }
+      return 15_000;
+    },
   });
 }
 

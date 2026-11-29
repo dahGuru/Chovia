@@ -854,6 +854,32 @@ export class PaymentsService {
           status: "PENDING",
         },
       });
+
+      // 9. Notify active restaurant staff of new paid order
+      if (
+        "restaurantStaffMembership" in tx &&
+        tx.restaurantStaffMembership &&
+        typeof tx.restaurantStaffMembership.findMany === "function" &&
+        "notification" in tx &&
+        tx.notification &&
+        typeof tx.notification.createMany === "function"
+      ) {
+        const staffMembers = await tx.restaurantStaffMembership.findMany({
+          where: { restaurantId: order.restaurantId, status: "ACTIVE" },
+          select: { userId: true },
+        });
+        if (staffMembers.length > 0) {
+          await tx.notification.createMany({
+            data: staffMembers.map((m) => ({
+              userId: m.userId,
+              type: "NEW_ORDER",
+              title: "New Paid Order",
+              message: `Order #${orderNumber} has been confirmed and awaits kitchen acceptance.`,
+              data: { orderId, restaurantId: order.restaurantId },
+            })),
+          });
+        }
+      }
     });
 
     // Best-effort immediate dispatch from outbox to avoid waiting for cron if workers are active

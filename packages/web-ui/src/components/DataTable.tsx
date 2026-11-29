@@ -18,6 +18,7 @@ export interface DataTableProps<T> {
   data: T[];
   rowKey: (row: T) => string;
   onRowClick?: ((row: T) => void) | undefined;
+  mobileCardRender?: ((row: T) => ReactNode) | undefined;
   emptyTitle?: string | undefined;
   emptyDescription?: string | undefined;
   className?: string | undefined;
@@ -28,68 +29,93 @@ export function DataTable<T>({
   data,
   rowKey,
   onRowClick,
+  mobileCardRender,
   emptyTitle = "No records found",
   emptyDescription = "Try adjusting your search or filter criteria.",
   className,
 }: DataTableProps<T>) {
   if (data.length === 0) {
     return (
-      <div className="rounded-2xl border border-[#E2EBE6] bg-white px-6 py-12 text-center">
-        <p className="text-sm font-semibold text-[#0D2621]">{emptyTitle}</p>
+      <div className="rounded-2xl border border-dashed border-[#D4DFD9] bg-white px-6 py-12 text-center shadow-[0_1px_2px_rgba(13,38,33,0.03)]">
+        <p className="text-sm font-bold text-[#0D2621]">{emptyTitle}</p>
         <p className="mt-1 text-xs text-[#64786E]">{emptyDescription}</p>
       </div>
     );
   }
 
   return (
-    <div className={cn("overflow-hidden rounded-2xl border border-[#E2EBE6] bg-white", className)}>
-      <div className="overflow-x-auto">
-        <table className="min-w-full divide-y divide-[#E2EBE6] text-left text-sm">
-          <thead className="bg-[#F5F7F6]">
-            <tr>
-              {columns.map((col) => (
-                <th
-                  key={col.key}
-                  scope="col"
-                  className={cn(
-                    "px-4 py-3 text-xs font-semibold uppercase tracking-wider text-[#52665F] whitespace-nowrap",
-                    col.align === "right" && "text-right",
-                    col.align === "center" && "text-center",
-                    col.className
-                  )}
-                >
-                  {col.header}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-[#E2EBE6] bg-white">
-            {data.map((row) => (
-              <tr
-                key={rowKey(row)}
-                onClick={onRowClick ? () => onRowClick(row) : undefined}
-                className={cn(
-                  "transition-colors",
-                  onRowClick && "cursor-pointer hover:bg-[#F5F7F6]/70"
-                )}
-              >
+    <div className={cn("space-y-3", className)}>
+      {mobileCardRender && (
+        <div className="space-y-3 sm:hidden">
+          {data.map((row) => (
+            <div
+              key={rowKey(row)}
+              onClick={onRowClick ? () => onRowClick(row) : undefined}
+              className={cn(
+                "rounded-2xl border border-[#E2EBE6] bg-white p-4 shadow-[0_1px_2px_rgba(13,38,33,0.04)]",
+                onRowClick && "cursor-pointer active:bg-[#F5F7F6]"
+              )}
+            >
+              {mobileCardRender(row)}
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div
+        className={cn(
+          "overflow-hidden rounded-2xl border border-[#E2EBE6] bg-white shadow-[0_1px_2px_rgba(13,38,33,0.04),0_4px_12px_rgba(13,38,33,0.03)]",
+          mobileCardRender && "hidden sm:block"
+        )}
+      >
+        <div className="chovia-scrollbar overflow-x-auto">
+          <table className="min-w-full divide-y divide-[#E2EBE6] text-left text-sm">
+            <thead className="bg-[#F8FAF9]">
+              <tr>
                 {columns.map((col) => (
-                  <td
+                  <th
                     key={col.key}
+                    scope="col"
                     className={cn(
-                      "px-4 py-3.5 text-sm text-[#0D2621] align-middle",
+                      "px-4 py-3 text-[11px] font-bold uppercase tracking-[0.06em] text-[#52665F] whitespace-nowrap",
                       col.align === "right" && "text-right",
                       col.align === "center" && "text-center",
                       col.className
                     )}
                   >
-                    {col.render(row)}
-                  </td>
+                    {col.header}
+                  </th>
                 ))}
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody className="divide-y divide-[#E2EBE6]/80 bg-white">
+              {data.map((row) => (
+                <tr
+                  key={rowKey(row)}
+                  onClick={onRowClick ? () => onRowClick(row) : undefined}
+                  className={cn(
+                    "transition-colors hover:bg-[#F8FAF9]/80",
+                    onRowClick && "cursor-pointer hover:bg-[#F2F6F4]"
+                  )}
+                >
+                  {columns.map((col) => (
+                    <td
+                      key={col.key}
+                      className={cn(
+                        "chovia-tabular px-4 py-3.5 text-sm text-[#0D2621] align-middle",
+                        col.align === "right" && "text-right",
+                        col.align === "center" && "text-center",
+                        col.className
+                      )}
+                    >
+                      {col.render(row)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );
@@ -119,11 +145,11 @@ export function Pagination({
   return (
     <div
       className={cn(
-        "flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E2EBE6] bg-white px-4 py-3 text-xs text-[#52665F]",
+        "flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E2EBE6] bg-white px-4 py-3 text-xs text-[#52665F] shadow-[0_1px_2px_rgba(13,38,33,0.03)]",
         className
       )}
     >
-      <span>
+      <span className="chovia-tabular">
         Showing <strong className="font-semibold text-[#0D2621]">{start}</strong>–
         <strong className="font-semibold text-[#0D2621]">{end}</strong> of{" "}
         <strong className="font-semibold text-[#0D2621]">{total}</strong>
@@ -138,8 +164,8 @@ export function Pagination({
         >
           Prev
         </Button>
-        <span className="px-2 font-medium text-[#0D2621]">
-          Page {page} of {safeTotalPages}
+        <span className="chovia-tabular px-2 font-semibold text-[#0D2621]">
+          {page} / {safeTotalPages}
         </span>
         <Button
           variant="outline"
@@ -159,7 +185,7 @@ export function FilterBar({ children, className }: { children: ReactNode; classN
   return (
     <div
       className={cn(
-        "flex flex-wrap items-center gap-3 rounded-2xl border border-[#E2EBE6] bg-white p-3.5",
+        "flex flex-wrap items-center gap-3 rounded-2xl border border-[#E2EBE6] bg-white p-3.5 shadow-[0_1px_2px_rgba(13,38,33,0.03)]",
         className
       )}
     >
@@ -185,7 +211,7 @@ export function Tabs({ items, activeId, onChange, className }: TabsProps) {
   return (
     <div
       className={cn(
-        "inline-flex flex-wrap items-center gap-1 rounded-xl border border-[#E2EBE6] bg-white p-1",
+        "inline-flex max-w-full flex-wrap items-center gap-1 rounded-2xl border border-[#E2EBE6] bg-[#F8FAF9] p-1",
         className
       )}
       role="tablist"
@@ -200,18 +226,18 @@ export function Tabs({ items, activeId, onChange, className }: TabsProps) {
             aria-selected={active}
             onClick={() => onChange(tab.id)}
             className={cn(
-              "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer",
+              "inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition-all cursor-pointer",
               active
-                ? "bg-[#235347] text-white"
-                : "text-[#52665F] hover:bg-[#F5F7F6] hover:text-[#0D2621]"
+                ? "bg-[#235347] text-white shadow-[0_1px_2px_rgba(13,38,33,0.16)]"
+                : "text-[#52665F] hover:bg-white hover:text-[#0D2621]"
             )}
           >
             <span>{tab.label}</span>
             {tab.count !== undefined && (
               <span
                 className={cn(
-                  "rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none",
-                  active ? "bg-white/20 text-white" : "bg-[#F5F7F6] text-[#0D2621]"
+                  "chovia-tabular rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none",
+                  active ? "bg-white/20 text-white" : "bg-[#E2EBE6]/70 text-[#0D2621]"
                 )}
               >
                 {tab.count}

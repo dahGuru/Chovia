@@ -124,6 +124,10 @@ export interface DeliveryResponseDto {
   restaurantAddress: string;
   deliveryAddressText: string;
   distanceKm?: number | null;
+  deliveryFeeMinor?: number;
+  deliveryFeeFormatted?: string;
+  deliveryCommissionMinor?: number;
+  deliveryCommissionFormatted?: string;
   riderEarningsMinor: number;
   riderEarningsFormatted: string;
   status: string;

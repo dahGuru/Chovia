@@ -87,7 +87,7 @@ export const DishCard: React.FC<DishCardProps> = ({
             <TouchableOpacity
               onPress={onAdd}
               disabled={disabled || !isAvailable}
-              className={`h-6 w-6 items-center justify-center rounded-[8px] ${
+              className={`h-6 w-6 items-center justify-center rounded-full ${
                 isAvailable ? "bg-chovia-green" : "bg-chovia-dotInactive"
               }`}
               accessibilityLabel={`Add ${item.name} to cart`}

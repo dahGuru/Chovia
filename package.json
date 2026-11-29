@@ -20,7 +20,8 @@
     "e2e": "playwright test",
     "db:validate": "prisma validate --schema database/prisma/schema.prisma",
     "db:format": "prisma format --schema database/prisma/schema.prisma",
-    "db:generate": "prisma generate --schema database/prisma/schema.prisma"
+    "db:generate": "prisma generate --schema database/prisma/schema.prisma",
+    "db:bootstrap-admin": "pnpm --filter @chovia/backend bootstrap:admin"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

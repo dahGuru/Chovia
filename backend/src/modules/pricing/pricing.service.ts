@@ -6,7 +6,7 @@ import {
   calculateDeliveryFee,
   BASE_DELIVERY_FEE_MINOR,
 } from "../../utils/money.js";
-import { googleMapsService } from "../../integrations/google-maps/google-maps.service.js";
+import { locationService } from "../locations/location.service.js";
 import type {
   CalculateEstimateRequestDto,
   EstimateResponseDto,
@@ -37,7 +37,7 @@ export class PricingService {
     let deliveryFeeMinor = BASE_DELIVERY_FEE_MINOR;
 
     if (deliveryLat !== undefined && deliveryLng !== undefined) {
-      const route = await googleMapsService.calculateRoute(
+      const route = await locationService.calculateRoute(
         { latitude: Number(restaurant.latitude), longitude: Number(restaurant.longitude) },
         { latitude: deliveryLat, longitude: deliveryLng }
       );

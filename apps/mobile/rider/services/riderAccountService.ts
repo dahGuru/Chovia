@@ -5,7 +5,15 @@ export interface UpdateUserRequestDto {
   firstName?: string | undefined;
   lastName?: string | undefined;
   phone?: string | undefined;
-  image?: string | undefined;
+  image?: string | null | undefined;
+  avatarPublicId?: string | undefined;
+}
+
+export interface UploadedAvatarDto {
+  publicId: string;
+  secureUrl: string;
+  format?: string;
+  bytes?: number;
 }
 
 export interface NotificationItemDto {
@@ -26,6 +34,30 @@ export const riderAccountService = {
   async updateProfile(payload: UpdateUserRequestDto): Promise<UserResponseDto> {
     const { data } = await api.patch<UserResponseDto>("/users/profile", payload);
     return data;
+  },
+
+  async uploadAndVerifyAvatar(payload: {
+    fileDataUri: string;
+    mimeType: "image/jpeg" | "image/png" | "image/webp";
+    fileSizeBytes?: number;
+  }): Promise<UploadedAvatarDto> {
+    const { data: uploaded } = await api.post<UploadedAvatarDto>(
+      "/users/upload-image",
+      {
+        file: payload.fileDataUri,
+        folder: "avatars",
+        mimeType: payload.mimeType,
+        ...(payload.fileSizeBytes ? { fileSizeBytes: payload.fileSizeBytes } : {}),
+      },
+      { timeout: 30000 }
+    );
+    await api.post("/users/verify-upload", {
+      folder: "avatars",
+      publicId: uploaded.publicId,
+      ...(uploaded.format ? { format: uploaded.format } : {}),
+      ...(uploaded.bytes ? { bytes: uploaded.bytes } : {}),
+    });
+    return uploaded;
   },
 
   async registerDevice(payload: {

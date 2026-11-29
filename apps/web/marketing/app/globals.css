@@ -1,5 +1,9 @@
 @import "tailwindcss";
 
+@theme {
+  --font-sans: var(--font-manrope), "Manrope", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
 :root {
   color-scheme: light;
   --chovia-green: #235347;
@@ -8,18 +12,20 @@
   --chovia-background: #f5f7f6;
 }
 
-* {
-  box-sizing: border-box;
-}
-
-html,
-body {
-  min-height: 100%;
+html {
+  scroll-behavior: smooth;
 }
 
 body {
   margin: 0;
-  background: var(--chovia-background);
-  color: var(--chovia-deep-green);
-  font-family: Manrope, Arial, sans-serif;
+  background-color: #f5f7f6;
+  color: #0d2621;
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+::selection {
+  background-color: rgba(35, 83, 71, 0.16);
+  color: #0d2621;
 }

@@ -1,26 +1,39 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { Image, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import type { RestaurantResponseDto } from "../services/restaurantService";
 import { COLORS } from "../utils/theme";
-import { StarIcon } from "./Icons";
-import fallbackRestaurantImg from "../assets/images/res_foodklass.png";
+import { HeartIcon, StarIcon } from "./Icons";
+import fallbackLogoImg from "../assets/images/res_victorious.png";
 
 interface RestaurantCardProps {
   restaurant: RestaurantResponseDto;
   onPress: () => void;
   compact?: boolean;
+  isSaved?: boolean;
+  onToggleSaved?: () => void;
 }
 
 export const RestaurantCard: React.FC<RestaurantCardProps> = ({
   restaurant,
   onPress,
   compact = false,
+  isSaved = false,
+  onToggleSaved,
 }) => {
   const isOpen = restaurant.availability === "OPEN";
-  const cuisineLabel =
-    restaurant.cuisines && restaurant.cuisines.length > 0
-      ? restaurant.cuisines.slice(0, 2).join(" • ")
-      : "Local Kitchen";
+  // User requirement: Display restaurant logo instead of store banner
+  const logoUri = restaurant.logoUrl || null;
+  const [logoError, setLogoError] = useState(false);
+
+  useEffect(() => {
+    setLogoError(false);
+  }, [logoUri]);
+
+  const showLogoImage = Boolean(logoUri) && !logoError;
+  const etaLabel =
+    typeof restaurant.distanceKm === "number"
+      ? `${Math.max(15, Math.round(15 + restaurant.distanceKm * 4))} mins`
+      : "25 mins";
 
   return (
     <TouchableOpacity
@@ -28,40 +41,50 @@ export const RestaurantCard: React.FC<RestaurantCardProps> = ({
       activeOpacity={0.85}
       style={[styles.card, compact ? { width: "48%" } : { width: "100%" }]}
     >
-      <View className="relative h-[112px] w-full overflow-hidden rounded-[12px] bg-chovia-background">
-        <Image source={fallbackRestaurantImg} className="h-full w-full" resizeMode="cover" />
-        <View
-          className={`absolute left-2 top-2 rounded-full px-2 py-0.5 ${
-            isOpen ? "bg-emerald-600/90" : "bg-slate-700/85"
-          }`}
-        >
-          <Text className="font-manrope-medium text-[10px] text-white">
-            {isOpen ? "Open" : "Closed"}
-          </Text>
-        </View>
+      <View className="relative h-[112px] w-full items-center justify-center overflow-hidden rounded-[12px] bg-[#FAFBFA]">
+        <Image
+          source={showLogoImage && logoUri ? { uri: logoUri } : fallbackLogoImg}
+          onError={() => setLogoError(true)}
+          className="h-full w-full"
+          resizeMode="contain"
+        />
+        {!isOpen && (
+          <View className="absolute left-1.5 top-1.5 rounded-full bg-slate-700/85 px-2 py-0.5">
+            <Text className="font-manrope-medium text-[10px] text-white">Closed</Text>
+          </View>
+        )}
       </View>
 
-      <View className="mt-2 gap-0.5">
-        <Text
-          numberOfLines={1}
-          className="font-manrope-semibold text-[14px] leading-[20px] text-chovia-deep"
-        >
-          {restaurant.name}
-        </Text>
-        <Text numberOfLines={1} className="font-manrope text-[12px] text-chovia-muted">
-          {cuisineLabel}
-        </Text>
-        <View className="mt-0.5 flex-row items-center gap-1.5">
-          <StarIcon size={13} color={COLORS.gold} />
-          <Text className="font-manrope-medium text-[12px] text-chovia-deep">4.8</Text>
-          {typeof restaurant.distanceKm === "number" && (
-            <>
-              <Text className="text-[12px] text-chovia-subtle">•</Text>
-              <Text className="font-manrope text-[12px] text-chovia-subtle">
-                {restaurant.distanceKm.toFixed(1)} km
-              </Text>
-            </>
+      <View className="mt-2 gap-1">
+        <View className="flex-row items-center justify-between gap-1.5">
+          <Text
+            numberOfLines={1}
+            className="flex-1 font-manrope-semibold text-[14px] leading-[20px] text-chovia-deep"
+          >
+            {restaurant.name}
+          </Text>
+          {onToggleSaved ? (
+            <TouchableOpacity
+              onPress={onToggleSaved}
+              hitSlop={8}
+              accessibilityLabel={isSaved ? "Remove saved restaurant" : "Save restaurant"}
+            >
+              <HeartIcon size={18} color={COLORS.primary} filled={isSaved} />
+            </TouchableOpacity>
+          ) : (
+            <HeartIcon size={18} color={COLORS.primary} filled={isSaved} />
           )}
+        </View>
+
+        <View className="flex-row items-center gap-1.5">
+          <StarIcon size={13} color={COLORS.gold} />
+          <Text className="font-manrope-medium text-[12px] leading-[18px] text-chovia-muted">
+            4.8
+          </Text>
+          <View className="h-[2px] w-[2px] rounded-full bg-chovia-muted" />
+          <Text className="font-manrope-medium text-[12px] leading-[18px] text-chovia-muted">
+            {etaLabel}
+          </Text>
         </View>
       </View>
     </TouchableOpacity>
@@ -74,9 +97,9 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     padding: 12,
     shadowColor: "#000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.06,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.08,
     shadowRadius: 8,
-    elevation: 2,
+    elevation: 3,
   },
 });

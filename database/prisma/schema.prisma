@@ -42,8 +42,19 @@ enum StaffMembershipStatus {
   INACTIVE
 }
 
+enum RestaurantMembershipRole {
+  RESTAURANT_OWNER
+  RESTAURANT_STAFF
+}
+
 enum StaffInvitationRole {
   RESTAURANT_STAFF
+}
+
+enum IdentityChangeRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
 }
 
 enum RiderStatus {
@@ -222,7 +233,10 @@ model User {
   riderProfile    RiderProfile?
 
   restaurantMemberships    RestaurantStaffMembership[]
-  staffInvitationsCreated  StaffInvitation[]           @relation("StaffInvitationsCreated")
+  ownedRestaurant          Restaurant?                         @relation("RestaurantOwner")
+  staffInvitationsCreated  StaffInvitation[]                   @relation("StaffInvitationsCreated")
+  identityChangeRequestsCreated  RestaurantIdentityChangeRequest[] @relation("IdentityChangeRequester")
+  identityChangeRequestsReviewed RestaurantIdentityChangeRequest[] @relation("IdentityChangeReviewer")
 
   notifications Notification[]
   devices       UserDevice[]
@@ -399,6 +413,7 @@ model RiderDocument {
 
 model Restaurant {
   id          String   @id @default(uuid()) @db.Uuid
+  ownerUserId String   @unique @db.Uuid
 
   name        String
   description String?
@@ -409,7 +424,9 @@ model Restaurant {
   phone       String
   email       String?
 
-  address     String
+  address       String
+  placeId       String?
+  placeProvider String?
 
   latitude    Decimal  @db.Decimal(10, 7)
   longitude   Decimal  @db.Decimal(10, 7)
@@ -436,8 +453,10 @@ model Restaurant {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  owner            User                        @relation("RestaurantOwner", fields: [ownerUserId], references: [id])
   staffMemberships RestaurantStaffMembership[]
   staffInvitations StaffInvitation[]
+  identityChangeRequests RestaurantIdentityChangeRequest[]
 
   operatingHours OperatingHours[]
 
@@ -464,7 +483,8 @@ model RestaurantStaffMembership {
   userId       String @db.Uuid
   restaurantId String @db.Uuid
 
-  status StaffMembershipStatus @default(ACTIVE)
+  role   RestaurantMembershipRole @default(RESTAURANT_STAFF)
+  status StaffMembershipStatus    @default(ACTIVE)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -474,8 +494,38 @@ model RestaurantStaffMembership {
 
   @@unique([userId, restaurantId])
   @@index([restaurantId, status])
+  @@index([restaurantId, role, status])
   @@index([userId, status])
   @@map("restaurant_staff_memberships")
+}
+
+model RestaurantIdentityChangeRequest {
+  id String @id @default(uuid()) @db.Uuid
+
+  restaurantId      String @db.Uuid
+  requestedByUserId String @db.Uuid
+
+  status IdentityChangeRequestStatus @default(PENDING)
+
+  currentValues  Json
+  proposedValues Json
+  reason         String
+
+  rejectionReason  String?
+  reviewedByUserId String?   @db.Uuid
+  reviewedAt       DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  restaurant  Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  requestedBy User       @relation("IdentityChangeRequester", fields: [requestedByUserId], references: [id])
+  reviewedBy  User?      @relation("IdentityChangeReviewer", fields: [reviewedByUserId], references: [id])
+
+  @@index([restaurantId, status])
+  @@index([status, createdAt])
+  @@index([requestedByUserId])
+  @@map("restaurant_identity_change_requests")
 }
 
 
@@ -664,8 +714,10 @@ model Address {
 
   customerId String @db.Uuid
 
-  label String
-  addressText String
+  label         String
+  addressText   String
+  placeId       String?
+  placeProvider String?
 
   latitude  Decimal @db.Decimal(10, 7)
   longitude Decimal @db.Decimal(10, 7)
@@ -745,6 +797,7 @@ model Order {
   status OrderStatus @default(PENDING_PAYMENT)
 
   subtotal       Decimal @db.Decimal(12, 2)
+  platformFee    Decimal @default(0) @db.Decimal(12, 2)
   deliveryFee    Decimal @db.Decimal(12, 2)
   totalAmount    Decimal @db.Decimal(12, 2)
 

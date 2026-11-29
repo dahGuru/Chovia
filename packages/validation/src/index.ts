@@ -33,6 +33,16 @@ export const GEOSPATIAL_CONSTRAINTS = {
   longitude: { min: -180, max: 180 },
 } as const;
 
+export const NIGERIA_BOUNDS = {
+  minLat: 4.15,
+  maxLat: 13.95,
+  minLng: 2.6,
+  maxLng: 14.75,
+} as const;
+
+export const MAP_STACKS = ["GOOGLE", "GEOAPIFY_MAPLIBRE", "OPENSTREETMAP"] as const;
+export type SupportedMapStack = (typeof MAP_STACKS)[number];
+
 export const MONETARY_CONSTRAINTS = {
   currency: "NGN",
   minOrderAmountMinor: 10000,
@@ -113,4 +123,24 @@ export function isValidLongitude(lng: number): boolean {
     lng >= GEOSPATIAL_CONSTRAINTS.longitude.min &&
     lng <= GEOSPATIAL_CONSTRAINTS.longitude.max
   );
+}
+
+export function isWithinNigeriaBounds(latitude: number, longitude: number): boolean {
+  return (
+    typeof latitude === "number" &&
+    typeof longitude === "number" &&
+    Number.isFinite(latitude) &&
+    Number.isFinite(longitude) &&
+    latitude >= NIGERIA_BOUNDS.minLat &&
+    latitude <= NIGERIA_BOUNDS.maxLat &&
+    longitude >= NIGERIA_BOUNDS.minLng &&
+    longitude <= NIGERIA_BOUNDS.maxLng
+  );
+}
+
+export function normalizeNigerianAddressText(address: string): string {
+  return address
+    .replace(/\s+/g, " ")
+    .replace(/\s*,\s*/g, ", ")
+    .trim();
 }

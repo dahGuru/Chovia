@@ -1,5 +1,14 @@
-import React, { useEffect, useMemo, useState } from "react";
-import { Alert, RefreshControl, ScrollView, StatusBar, Text, TouchableOpacity, View } from "react-native";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import {
+  Alert,
+  Modal,
+  RefreshControl,
+  ScrollView,
+  StatusBar,
+  Text,
+  TouchableOpacity,
+  View,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router } from "expo-router";
 import { Button } from "../../components/Button";
@@ -15,12 +24,14 @@ import {
   useUpdateRiderStatus,
 } from "../../hooks/useRiderQueries";
 import { ApiClientError } from "../../services/api";
-import { LocationAccessError, locationService } from "../../services/locationService";
+import {
+  LocationAccessError,
+  RIDER_LOCATION_UPDATE_INTERVAL_MS,
+  locationService,
+} from "../../services/locationService";
 import { useAuthStore } from "../../store/useAuthStore";
 import { useRiderStore } from "../../store/useRiderStore";
 import { COLORS } from "../../utils/theme";
-
-const LOCATION_SYNC_INTERVAL_MS = 45_000;
 
 export default function RiderHomeScreen() {
   const user = useAuthStore((s) => s.user);
@@ -33,6 +44,9 @@ export default function RiderHomeScreen() {
   const declineDeliveryId = useRiderStore((s) => s.declineDeliveryId);
 
   const [isAcquiringLocation, setIsAcquiringLocation] = useState(false);
+  const [showLocationPrompt, setShowLocationPrompt] = useState(false);
+  const [locationDeniedPermanently, setLocationDeniedPermanently] = useState(false);
+  const promptedRef = useRef(false);
 
   const {
     data: riderProfile,
@@ -43,6 +57,8 @@ export default function RiderHomeScreen() {
 
   const updateStatus = useUpdateRiderStatus();
   const updateLocation = useUpdateRiderLocation();
+  const updateLocationRef = useRef(updateLocation);
+  updateLocationRef.current = updateLocation;
   const acceptDelivery = useAcceptDelivery();
   const { data: notifications } = useRiderNotifications();
 
@@ -57,33 +73,96 @@ export default function RiderHomeScreen() {
     isRefetching,
   } = useAvailableDeliveries(Boolean(isRiderApproved && isShiftOnline && !activeDelivery));
 
-  // Periodic foreground GPS location sync while online & approved
+  // Prompt rider for location on first launch and sync current GPS when already permitted
   useEffect(() => {
-    if (!isAuthenticated || !isRiderApproved || !isShiftOnline) {
+    if (!isAuthenticated || promptedRef.current) {
+      return;
+    }
+    promptedRef.current = true;
+    let cancelled = false;
+
+    const checkAndSync = async () => {
+      const permStatus = await locationService.getForegroundPermissionStatus();
+      if (cancelled) return;
+      if (permStatus === "granted") {
+        if (isRiderApproved) {
+          try {
+            const coords = await locationService.getCurrentCoordinates();
+            if (!cancelled) {
+              updateLocationRef.current.mutate(coords);
+            }
+          } catch {
+            // Ignore transient GPS lock failures at launch
+          }
+        }
+        return;
+      }
+      setLocationDeniedPermanently(permStatus === "denied");
+      setShowLocationPrompt(true);
+    };
+
+    void checkAndSync();
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthenticated, isRiderApproved]);
+
+  // Foreground watch (every 5s) + background tracking while online or actively delivering
+  useEffect(() => {
+    const shouldTrack = Boolean(
+      isAuthenticated && isRiderApproved && (isShiftOnline || activeDelivery)
+    );
+    if (!shouldTrack) {
+      void locationService.stopBackgroundLocationUpdates();
       return;
     }
 
     let cancelled = false;
-    const syncCoordinates = async () => {
+    let stopWatch: (() => void) | null = null;
+
+    const startTracking = async () => {
       try {
-        const coords = await locationService.getCurrentCoordinates();
-        if (!cancelled) {
-          updateLocation.mutate(coords);
-        }
+        stopWatch = await locationService.watchForegroundLocation((coords) => {
+          if (!cancelled) {
+            updateLocationRef.current.mutate(coords);
+          }
+        }, RIDER_LOCATION_UPDATE_INTERVAL_MS);
       } catch {
-        // Non-fatal periodic background refresh failure; user remains notified on explicit toggle
+        // Fallback if OS watcher cannot start right now
+      }
+      if (!cancelled) {
+        await locationService.startBackgroundLocationUpdates();
       }
     };
 
-    const intervalId = setInterval(() => {
-      void syncCoordinates();
-    }, LOCATION_SYNC_INTERVAL_MS);
+    void startTracking();
 
     return () => {
       cancelled = true;
-      clearInterval(intervalId);
+      stopWatch?.();
+      if (!isShiftOnline && !activeDelivery) {
+        void locationService.stopBackgroundLocationUpdates();
+      }
     };
-  }, [isAuthenticated, isRiderApproved, isShiftOnline, updateLocation]);
+  }, [isAuthenticated, isRiderApproved, isShiftOnline, activeDelivery]);
+
+  const handleAllowLocationPrompt = async () => {
+    const granted = await locationService.requestForegroundPermission();
+    if (!granted) {
+      setLocationDeniedPermanently(true);
+      return;
+    }
+    setShowLocationPrompt(false);
+    setLocationDeniedPermanently(false);
+    if (isRiderApproved) {
+      try {
+        const coords = await locationService.getCurrentCoordinates();
+        updateLocationRef.current.mutate(coords);
+      } catch {
+        // Ignore transient GPS timeout
+      }
+    }
+  };
 
   const unreadCount = useMemo(
     () => (notifications ? notifications.filter((n) => !n.isRead).length : 0),
@@ -420,6 +499,50 @@ export default function RiderHomeScreen() {
           </View>
         )}
       </ScrollView>
+
+      <Modal
+        visible={showLocationPrompt}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowLocationPrompt(false)}
+      >
+        <View className="flex-1 items-center justify-center bg-black/50 px-5">
+          <View className="w-full max-w-[400px] gap-3 rounded-[20px] bg-chovia-card p-5">
+            <View className="h-11 w-11 items-center justify-center rounded-full bg-emerald-50">
+              <PinIcon size={22} color={COLORS.primary} />
+            </View>
+            <Text className="font-manrope-bold text-[18px] text-chovia-deep">
+              Enable Rider Location Access
+            </Text>
+            <Text className="font-manrope text-[13px] leading-5 text-chovia-muted">
+              {locationDeniedPermanently
+                ? "Location access is currently denied. CHOVIA Rider needs your GPS position while you are online or on an active delivery so dispatch and customers can track deliveries in real time."
+                : "CHOVIA Rider uses your GPS coordinates while you are online or delivering orders to match nearby pickups and share live delivery progress."}
+            </Text>
+            <View className="mt-2 gap-2.5">
+              {locationDeniedPermanently ? (
+                <Button
+                  label="Open Device Settings"
+                  onPress={() => {
+                    setShowLocationPrompt(false);
+                    void locationService.openDeviceSettings();
+                  }}
+                />
+              ) : (
+                <Button
+                  label="Allow Location Access"
+                  onPress={() => void handleAllowLocationPrompt()}
+                />
+              )}
+              <Button
+                label="Not Now"
+                variant="secondary"
+                onPress={() => setShowLocationPrompt(false)}
+              />
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }

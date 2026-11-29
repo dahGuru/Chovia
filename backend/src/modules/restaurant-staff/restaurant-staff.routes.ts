@@ -5,7 +5,7 @@ import {
   inviteStaffRequestSchema,
   acceptStaffInvitationRequestSchema,
 } from "./dto/staff.dto.js";
-import { requireRestaurantStaff } from "../../plugins/auth-guard.js";
+import { requireRestaurantOwner, requireRestaurantStaff } from "../../plugins/auth-guard.js";
 
 export const restaurantStaffRoutes: FastifyPluginAsync = async (fastify) => {
   // Public endpoint: accept invitation
@@ -28,9 +28,9 @@ export const restaurantStaffRoutes: FastifyPluginAsync = async (fastify) => {
   fastify.post(
     "/restaurants/:restaurantId/staff/invite",
     {
-      preHandler: [fastify.authenticate, requireRestaurantStaff],
+      preHandler: [fastify.authenticate, requireRestaurantOwner],
       schema: {
-        description: "Invite a new staff member to restaurant",
+        description: "Invite a new staff member to restaurant (Owner or Admin only)",
         tags: ["Staff"],
         security: [{ bearerAuth: [] }],
       },
@@ -64,12 +64,49 @@ export const restaurantStaffRoutes: FastifyPluginAsync = async (fastify) => {
     }
   );
 
-  fastify.delete(
-    "/restaurants/:restaurantId/staff/:staffId",
+  fastify.get(
+    "/restaurants/:restaurantId/invitations",
     {
       preHandler: [fastify.authenticate, requireRestaurantStaff],
       schema: {
-        description: "Revoke staff membership from a restaurant",
+        description: "List staff invitations for a restaurant",
+        tags: ["Staff"],
+        security: [{ bearerAuth: [] }],
+      },
+    },
+    async (request, reply) => {
+      const { restaurantId } = request.params as { restaurantId: string };
+      const result = await restaurantStaffService.listInvitations(restaurantId);
+      return reply.status(200).send(result);
+    }
+  );
+
+  fastify.delete(
+    "/restaurants/:restaurantId/invitations/:invitationId",
+    {
+      preHandler: [fastify.authenticate, requireRestaurantOwner],
+      schema: {
+        description: "Revoke a pending staff invitation (Owner or Admin only)",
+        tags: ["Staff"],
+        security: [{ bearerAuth: [] }],
+      },
+    },
+    async (request, reply) => {
+      const { restaurantId, invitationId } = request.params as {
+        restaurantId: string;
+        invitationId: string;
+      };
+      const result = await restaurantStaffService.revokeInvitation(restaurantId, invitationId);
+      return reply.status(200).send(result);
+    }
+  );
+
+  fastify.delete(
+    "/restaurants/:restaurantId/staff/:staffId",
+    {
+      preHandler: [fastify.authenticate, requireRestaurantOwner],
+      schema: {
+        description: "Revoke staff membership from a restaurant (Owner or Admin only)",
         tags: ["Staff"],
         security: [{ bearerAuth: [] }],
       },

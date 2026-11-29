@@ -221,10 +221,18 @@ export const HomeTabIcon: React.FC<IconProps> = ({
 export const MenuTabIcon: React.FC<IconProps> = ({ size = 24, color = COLORS.muted }) => (
   <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
     <Path
-      d="M4 6H20M4 12H20M4 18H14"
+      d="M7 3V10C7 11.66 8.34 13 10 13V21M10 3V10M13 3V10"
       stroke={color}
-      strokeWidth={2}
+      strokeWidth={1.8}
       strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+    <Path
+      d="M17 3C18.66 3 20 4.8 20 7.5C20 9.5 18.66 11 17 11V21"
+      stroke={color}
+      strokeWidth={1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
     />
   </Svg>
 );
@@ -282,6 +290,117 @@ export const CartBagIcon: React.FC<IconProps> = ({ size = 20, color = COLORS.whi
       stroke={color}
       strokeWidth={1.8}
       strokeLinecap="round"
+    />
+  </Svg>
+);
+
+export const MicIcon: React.FC<IconProps> = ({ size = 20, color = COLORS.subtle }) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+    <Rect x="9" y="3" width="6" height="11" rx="3" stroke={color} strokeWidth={1.8} />
+    <Path
+      d="M5 11C5 14.87 8.13 18 12 18C15.87 18 19 14.87 19 11M12 18V21M9 21H15"
+      stroke={color}
+      strokeWidth={1.8}
+      strokeLinecap="round"
+    />
+  </Svg>
+);
+
+export const EditIcon: React.FC<IconProps> = ({ size = 20, color = COLORS.deep }) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+    <Path
+      d="M14 4L20 10L9 21H3V15L14 4Z"
+      stroke={color}
+      strokeWidth={1.8}
+      strokeLinejoin="round"
+    />
+  </Svg>
+);
+
+export const SettingsIcon: React.FC<IconProps> = ({ size = 20, color = COLORS.deep }) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+    <Circle cx="12" cy="12" r="3" stroke={color} strokeWidth={1.8} />
+    <Path
+      d="M19.4 15A1.65 1.65 0 0 0 19.73 16.82L19.79 16.88A2 2 0 1 1 16.96 19.71L16.9 19.65A1.65 1.65 0 0 0 15.08 19.32A1.65 1.65 0 0 0 14 20.85V21A2 2 0 1 1 10 21V20.91A1.65 1.65 0 0 0 8.92 19.38A1.65 1.65 0 0 0 7.1 19.71L7.04 19.77A2 2 0 1 1 4.21 16.94L4.27 16.88A1.65 1.65 0 0 0 4.6 15.06A1.65 1.65 0 0 0 3.09 14H3A2 2 0 1 1 3 10H3.09A1.65 1.65 0 0 0 4.62 8.92A1.65 1.65 0 0 0 4.29 7.1L4.23 7.04A2 2 0 1 1 7.06 4.21L7.12 4.27A1.65 1.65 0 0 0 8.94 4.6H9A1.65 1.65 0 0 0 10 3.09V3A2 2 0 1 1 14 3V3.09A1.65 1.65 0 0 0 15.06 4.6A1.65 1.65 0 0 0 16.88 4.27L16.94 4.21A2 2 0 1 1 19.77 7.04L19.71 7.1A1.65 1.65 0 0 0 19.38 8.92V9A1.65 1.65 0 0 0 20.91 10H21A2 2 0 1 1 21 14H20.91A1.65 1.65 0 0 0 19.4 15Z"
+      stroke={color}
+      strokeWidth={1.7}
+      strokeLinejoin="round"
+    />
+  </Svg>
+);
+
+export const DiscountIcon: React.FC<IconProps> = ({ size = 20, color = COLORS.primary }) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+    <Path
+      d="M20.59 13.41L13.42 20.58C12.64 21.36 11.37 21.36 10.59 20.58L3.41 13.41C3.04 13.04 2.83 12.53 2.83 12V4.83C2.83 3.73 3.73 2.83 4.83 2.83H12C12.53 2.83 13.04 3.04 13.41 3.41L20.59 10.59C21.37 11.37 21.37 12.63 20.59 13.41Z"
+      stroke={color}
+      strokeWidth={1.8}
+      strokeLinejoin="round"
+    />
+    <Circle cx="7.5" cy="7.5" r="1.2" fill={color} />
+  </Svg>
+);
+
+export const CardIcon: React.FC<IconProps> = ({ size = 20, color = COLORS.deep }) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+    <Rect x="2.5" y="5" width="19" height="14" rx="2.5" stroke={color} strokeWidth={1.8} />
+    <Path d="M2.5 10H21.5" stroke={color} strokeWidth={1.8} />
+    <Path d="M6.5 15H10.5" stroke={color} strokeWidth={1.8} strokeLinecap="round" />
+  </Svg>
+);
+
+export const HelpQuestionIcon: React.FC<IconProps> = ({ size = 20, color = COLORS.deep }) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+    <Circle cx="12" cy="12" r="9" stroke={color} strokeWidth={1.8} />
+    <Path
+      d="M9.5 9.5C9.5 8.12 10.62 7 12 7C13.38 7 14.5 8.12 14.5 9.5C14.5 10.6 13.7 11.3 12.7 11.8C12.2 12.05 12 12.4 12 13V13.5"
+      stroke={color}
+      strokeWidth={1.8}
+      strokeLinecap="round"
+    />
+    <Circle cx="12" cy="16.5" r="1" fill={color} />
+  </Svg>
+);
+
+export const CloseIcon: React.FC<IconProps> = ({ size = 20, color = COLORS.deep }) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+    <Path
+      d="M18 6L6 18M6 6L18 18"
+      stroke={color}
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </Svg>
+);
+
+export const ChatIcon: React.FC<IconProps> = ({ size = 20, color = COLORS.deep }) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+    <Path
+      d="M21 12C21 16.42 16.97 20 12 20C10.5 20 9.08 19.67 7.83 19.08L3 20.5L4.42 16.42C3.52 15.13 3 13.62 3 12C3 7.58 7.03 4 12 4C16.97 4 21 7.58 21 12Z"
+      stroke={color}
+      strokeWidth={1.8}
+      strokeLinejoin="round"
+    />
+  </Svg>
+);
+
+export const ShopIcon: React.FC<IconProps> = ({ size = 16, color = COLORS.white }) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+    <Path
+      d="M3 9L5 4H19L21 9M3 9V11C3 12.66 4.34 14 6 14C7.66 14 9 12.66 9 11C9 12.66 10.34 14 12 14C13.66 14 15 12.66 15 11C15 12.66 16.34 14 18 14C19.66 14 21 12.66 21 11V9M5 14V20H19V14"
+      stroke={color}
+      strokeWidth={1.8}
+      strokeLinejoin="round"
+    />
+  </Svg>
+);
+
+export const FlameIcon: React.FC<IconProps> = ({ size = 20, color = COLORS.primary }) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+    <Path
+      d="M12 2C12 2 7 7.2 7 12.5C7 15.54 9.24 18 12 18C14.76 18 17 15.54 17 12.5C17 10.4 15.9 8.6 14.5 7.2C14.5 7.2 14.1 9.5 12.5 9.5C11.2 9.5 12 6.5 12 2Z"
+      fill={color}
     />
   </Svg>
 );

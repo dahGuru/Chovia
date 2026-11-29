@@ -1,8 +1,10 @@
-import React from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Alert, Linking, RefreshControl, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router, useLocalSearchParams } from "expo-router";
+import type { GeoJsonLineString, MapClientConfig, MapMarker } from "@chovia/types";
 import { Button } from "../../components/Button";
+import { ChoviaMapView } from "../../components/ChoviaMapView";
 import { CheckIcon, PinIcon } from "../../components/Icons";
 import { RiderHeader } from "../../components/RiderHeader";
 import { EmptyState, LoadingView } from "../../components/StateViews";
@@ -14,6 +16,7 @@ import {
   useRiderDeliveryHistory,
 } from "../../hooks/useRiderQueries";
 import { ApiClientError } from "../../services/api";
+import { locationService } from "../../services/locationService";
 import { useRiderStore } from "../../store/useRiderStore";
 import { getDeliveryStatusMeta } from "../../utils/formatters";
 import { COLORS } from "../../utils/theme";
@@ -24,6 +27,7 @@ export default function RiderActiveDeliveryScreen() {
 
   const storeActiveDelivery = useRiderStore((s) => s.activeDelivery);
   const sessionCompleted = useRiderStore((s) => s.sessionCompleted);
+  const lastKnownCoordinates = useRiderStore((s) => s.lastKnownCoordinates);
 
   const { data: serverActiveDelivery } = useActiveDelivery();
   const { data: history } = useRiderDeliveryHistory({ page: 1, limit: 30 });
@@ -38,6 +42,61 @@ export default function RiderActiveDeliveryScreen() {
   const { data: tracking, isLoading, refetch, isRefetching } = useDeliveryTracking(
     delivery?.orderId ?? ""
   );
+
+  const [mapConfig, setMapConfig] = useState<MapClientConfig | null>(null);
+  const [routeGeometry, setRouteGeometry] = useState<GeoJsonLineString | null>(null);
+
+  useEffect(() => {
+    void locationService.getMapConfig().then(setMapConfig).catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    if (!tracking?.restaurant || !tracking?.destination) return;
+    void locationService
+      .calculateRoute(
+        { latitude: tracking.restaurant.latitude, longitude: tracking.restaurant.longitude },
+        { latitude: tracking.destination.latitude, longitude: tracking.destination.longitude }
+      )
+      .then((res) => setRouteGeometry(res.geometry ?? null))
+      .catch(() => undefined);
+  }, [
+    tracking?.restaurant?.latitude,
+    tracking?.restaurant?.longitude,
+    tracking?.destination?.latitude,
+    tracking?.destination?.longitude,
+  ]);
+
+  const routeMarkers = useMemo<MapMarker[]>(() => {
+    if (!tracking) return [];
+    const list: MapMarker[] = [
+      {
+        id: "restaurant",
+        latitude: tracking.restaurant.latitude,
+        longitude: tracking.restaurant.longitude,
+        title: tracking.restaurant.name,
+        subtitle: "Pickup",
+        kind: "restaurant",
+      },
+      {
+        id: "destination",
+        latitude: tracking.destination.latitude,
+        longitude: tracking.destination.longitude,
+        title: "Customer Dropoff",
+        subtitle: tracking.destination.addressText,
+        kind: "customer",
+      },
+    ];
+    if (lastKnownCoordinates) {
+      list.push({
+        id: "rider",
+        latitude: lastKnownCoordinates.latitude,
+        longitude: lastKnownCoordinates.longitude,
+        title: "Your Location",
+        kind: "rider",
+      });
+    }
+    return list;
+  }, [tracking, lastKnownCoordinates]);
 
   const pickupDelivery = usePickupDelivery();
   const completeDelivery = useCompleteDelivery();
@@ -72,8 +131,8 @@ export default function RiderActiveDeliveryScreen() {
       Alert.alert("Coordinates unavailable", "No map coordinates returned for this stop.");
       return;
     }
-    const query = encodeURIComponent(label || `${lat},${lng}`);
-    void Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${lat},${lng}(${query})`);
+    void label;
+    void Linking.openURL(`https://www.openstreetmap.org/?mlat=${lat}&mlon=${lng}#map=16/${lat}/${lng}`);
   };
 
   if (!delivery) {
@@ -122,19 +181,75 @@ export default function RiderActiveDeliveryScreen() {
           />
         }
       >
-        <View className="flex-row items-center justify-between rounded-[16px] bg-chovia-card p-4">
-          <View>
-            <Text className="font-manrope text-[12px] text-chovia-subtle">TRIP EARNINGS</Text>
-            <Text className="font-manrope-bold text-[22px] text-chovia-green">
-              {delivery.riderEarningsFormatted}
-            </Text>
+        <View className="gap-2.5 rounded-[16px] bg-chovia-card p-4">
+          <View className="flex-row items-center justify-between">
+            <View>
+              <Text className="font-manrope text-[12px] text-chovia-subtle">RIDER EARNINGS</Text>
+              <Text className="font-manrope-bold text-[22px] text-chovia-green">
+                {delivery.riderEarningsFormatted}
+              </Text>
+            </View>
+            <View className={`rounded-full px-3 py-1 ${statusMeta.bgClass}`}>
+              <Text className={`font-manrope-semibold text-[12px] ${statusMeta.textClass}`}>
+                {statusMeta.label}
+              </Text>
+            </View>
           </View>
-          <View className={`rounded-full px-3 py-1 ${statusMeta.bgClass}`}>
-            <Text className={`font-manrope-semibold text-[12px] ${statusMeta.textClass}`}>
-              {statusMeta.label}
-            </Text>
-          </View>
+          {delivery.deliveryFeeFormatted && (
+            <View className="gap-1 border-t border-chovia-border pt-2.5">
+              <View className="flex-row justify-between">
+                <Text className="font-manrope text-[12px] text-chovia-muted">
+                  Customer Delivery Fee
+                </Text>
+                <Text className="font-manrope-medium text-[12px] text-chovia-deep">
+                  {delivery.deliveryFeeFormatted}
+                </Text>
+              </View>
+              {delivery.deliveryCommissionFormatted && (
+                <View className="flex-row justify-between">
+                  <Text className="font-manrope text-[12px] text-chovia-muted">
+                    Delivery Commission (20%)
+                  </Text>
+                  <Text className="font-manrope-medium text-[12px] text-red-600">
+                    -{delivery.deliveryCommissionFormatted}
+                  </Text>
+                </View>
+              )}
+              <View className="flex-row justify-between">
+                <Text className="font-manrope-semibold text-[12px] text-chovia-deep">
+                  Rider Earnings
+                </Text>
+                <Text className="font-manrope-bold text-[12px] text-chovia-green">
+                  {delivery.riderEarningsFormatted}
+                </Text>
+              </View>
+            </View>
+          )}
         </View>
+
+        {/* Interactive Route Map */}
+        {tracking?.restaurant && (
+          <View className="gap-2 rounded-[16px] bg-chovia-card p-4">
+            <Text className="font-manrope-semibold text-[15px] text-chovia-deep">
+              Delivery Route Map
+            </Text>
+            <ChoviaMapView
+              config={mapConfig}
+              center={
+                lastKnownCoordinates ?? {
+                  latitude: tracking.restaurant.latitude,
+                  longitude: tracking.restaurant.longitude,
+                }
+              }
+              zoom={13}
+              markers={routeMarkers}
+              routeGeometry={routeGeometry}
+              showUserLocation
+              interactive
+              height={190}
+            />
+          </View>
+        )}
 
         {/* Pickup Stop */}
         <View className="gap-2 rounded-[16px] bg-chovia-card p-4">

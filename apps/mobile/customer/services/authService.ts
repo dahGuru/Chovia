@@ -13,6 +13,7 @@ export interface UserResponseDto {
   firstName?: string | null;
   lastName?: string | null;
   phone?: string | null;
+  image?: string | null;
   createdAt: string;
 }
 

@@ -1,3 +1,3 @@
 @import "tailwindcss";
 @import "@chovia/web-ui/styles.css";
-@source "../../../packages/web-ui/src";
+@source "../../../../packages/web-ui/src";

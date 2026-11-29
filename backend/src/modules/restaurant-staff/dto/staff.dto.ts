@@ -40,6 +40,7 @@ export const staffMemberResponseSchema = z
     name: z.string(),
     email: z.string().email(),
     phone: z.string(),
+    role: z.enum(["RESTAURANT_OWNER", "RESTAURANT_STAFF"]),
     status: z.enum(["ACTIVE", "INACTIVE"]),
     createdAt: z.string(),
   })
@@ -53,7 +54,10 @@ export const staffInvitationResponseSchema = z
     email: z.string().email(),
     restaurantId: z.string().uuid(),
     role: z.string(),
+    status: z.enum(["PENDING", "ACCEPTED", "REVOKED", "EXPIRED"]).optional(),
     expiresAt: z.string(),
+    acceptedAt: z.string().nullable().optional(),
+    revokedAt: z.string().nullable().optional(),
     createdAt: z.string(),
   })
   .strict();

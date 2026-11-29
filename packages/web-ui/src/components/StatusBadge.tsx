@@ -4,12 +4,22 @@ export type BadgeTone = "green" | "emerald" | "gold" | "amber" | "red" | "blue" 
 
 const TONE_CLASSES: Record<BadgeTone, string> = {
   green: "bg-[#235347]/10 text-[#235347] border-[#235347]/20",
-  emerald: "bg-emerald-50 text-emerald-700 border-emerald-200",
-  gold: "bg-[#D4AF37]/15 text-[#8a6a0e] border-[#D4AF37]/30",
-  amber: "bg-amber-50 text-amber-800 border-amber-200",
-  red: "bg-red-50 text-red-700 border-red-200",
-  blue: "bg-sky-50 text-sky-700 border-sky-200",
-  slate: "bg-slate-100 text-slate-700 border-slate-200",
+  emerald: "bg-emerald-50 text-emerald-800 border-emerald-200/80",
+  gold: "bg-[#D4AF37]/15 text-[#7F6109] border-[#D4AF37]/35",
+  amber: "bg-amber-50 text-amber-800 border-amber-200/80",
+  red: "bg-red-50 text-red-700 border-red-200/80",
+  blue: "bg-sky-50 text-sky-800 border-sky-200/80",
+  slate: "bg-slate-100/90 text-slate-700 border-slate-200/80",
+};
+
+const DOT_CLASSES: Record<BadgeTone, string> = {
+  green: "bg-[#235347]",
+  emerald: "bg-emerald-500",
+  gold: "bg-[#C29B24]",
+  amber: "bg-amber-500",
+  red: "bg-red-500",
+  blue: "bg-sky-500",
+  slate: "bg-slate-400",
 };
 
 const STATUS_MAP: Record<string, { label: string; tone: BadgeTone }> = {
@@ -56,10 +66,17 @@ export interface StatusBadgeProps {
   status: string;
   label?: string | undefined;
   tone?: BadgeTone | undefined;
+  showDot?: boolean | undefined;
   className?: string | undefined;
 }
 
-export function StatusBadge({ status, label, tone, className }: StatusBadgeProps) {
+export function StatusBadge({
+  status,
+  label,
+  tone,
+  showDot = true,
+  className,
+}: StatusBadgeProps) {
   const mapped = STATUS_MAP[status];
   const resolvedTone = tone ?? mapped?.tone ?? "slate";
   const resolvedLabel = label ?? mapped?.label ?? status.replaceAll("_", " ");
@@ -67,11 +84,12 @@ export function StatusBadge({ status, label, tone, className }: StatusBadgeProps
   return (
     <span
       className={cn(
-        "inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap",
+        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold leading-5 whitespace-nowrap",
         TONE_CLASSES[resolvedTone],
         className
       )}
     >
+      {showDot && <span className={cn("h-1.5 w-1.5 rounded-full shrink-0", DOT_CLASSES[resolvedTone])} aria-hidden="true" />}
       {resolvedLabel}
     </span>
   );
