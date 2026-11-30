@@ -6,6 +6,11 @@ import { menuService } from "../services/menuService";
 import { orderService } from "../services/orderService";
 import { staffService } from "../services/staffService";
 import { notificationService } from "../services/notificationService";
+import {
+  formatLocationApiError,
+  isLocationRequestCancelled,
+  locationService as restaurantLocationService,
+} from "../services/locationService";
 import { uploadService } from "../services/uploadService";
 import { useAuthStore } from "../store/useAuthStore";
 import { useRestaurantStore } from "../store/useRestaurantStore";
@@ -123,5 +128,69 @@ describe("Restaurant Web Portal Store & Services", () => {
     await expect(
       uploadService.uploadRestaurantImage(oversizedFile, "menu", "rest-1")
     ).rejects.toThrow(ApiClientError);
+  });
+
+  it("maps restaurant locationService endpoints, cancellation detection, and error formatting", async () => {
+    const getSpy = vi.spyOn(api, "get").mockResolvedValueOnce({
+      data: {
+        predictions: [
+          {
+            placeId: "geo_1",
+            placeProvider: "GEOAPIFY",
+            description: "Adeola Odeku Street, Lagos, Nigeria",
+            mainText: "Adeola Odeku Street",
+            secondaryText: "Victoria Island, Lagos",
+          },
+        ],
+      },
+    });
+
+    const controller = new AbortController();
+    const predictions = await restaurantLocationService.autocomplete(
+      "Adeola",
+      "sess-1",
+      controller.signal
+    );
+    expect(predictions).toHaveLength(1);
+    expect(getSpy).toHaveBeenCalledWith("/locations/autocomplete", {
+      params: { input: "Adeola", sessionToken: "sess-1" },
+      signal: controller.signal,
+    });
+
+    getSpy.mockResolvedValueOnce({
+      data: {
+        places: [],
+        provider: "GEOAPIFY",
+      },
+    });
+    const nearby = await restaurantLocationService.nearbySearch({
+      latitude: 6.4281,
+      longitude: 3.4219,
+      radiusMeters: 2500,
+      category: "restaurant",
+      limit: 5,
+    });
+    expect(nearby.provider).toBe("GEOAPIFY");
+    expect(getSpy).toHaveBeenCalledWith("/locations/nearby", {
+      params: {
+        lat: 6.4281,
+        lon: 3.4219,
+        radius: 2500,
+        category: "restaurant",
+        limit: 5,
+      },
+    });
+
+    expect(isLocationRequestCancelled({ code: "ERR_CANCELED" })).toBe(true);
+    expect(isLocationRequestCancelled(new Error("other"))).toBe(false);
+    expect(
+      formatLocationApiError(
+        new ApiClientError(501, "MAPPING_CAPABILITY_UNSUPPORTED", "Unsupported"),
+        "Fallback"
+      )
+    ).toContain("not supported");
+    expect(
+      formatLocationApiError(new ApiClientError(504, "MAPPING_PROVIDER_TIMEOUT", "Timeout"), "Fallback")
+    ).toContain("timed out");
   });
 });

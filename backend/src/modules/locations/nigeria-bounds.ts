@@ -2,6 +2,9 @@ import { NIGERIA_BOUNDS, isWithinNigeriaBounds } from "@chovia/validation";
 import type {
   GeoCoordinates,
   MappingCapabilityProvider,
+  NearbyPlaceCategory,
+  NearbyPlaceResult,
+  NearbySearchParams,
   RouteCalculationResult,
 } from "@chovia/types";
 import { BadRequestError } from "../../common/errors/api-error.js";
@@ -178,4 +181,122 @@ export function buildHaversineFallbackRoute(
     distanceSource: "HAVERSINE_APPROXIMATION",
     provider,
   };
+}
+
+interface MockNearbyPlaceSeed {
+  placeIdByProvider: Record<MappingCapabilityProvider, string>;
+  name: string;
+  formattedAddress: string;
+  category: NearbyPlaceCategory;
+  latitude: number;
+  longitude: number;
+}
+
+const MOCK_NEARBY_PLACES: MockNearbyPlaceSeed[] = [
+  {
+    placeIdByProvider: {
+      GOOGLE: "ChIJ_mock_nearby_nok_vi",
+      GEOAPIFY: "geoapify_mock_nearby_nok_vi",
+      OSM: "osm:N100001",
+    },
+    name: "NOK by Alara",
+    formattedAddress: "12A Akin Adesola Street, Victoria Island, Lagos, Nigeria",
+    category: "restaurant",
+    latitude: 6.4292,
+    longitude: 3.4231,
+  },
+  {
+    placeIdByProvider: {
+      GOOGLE: "ChIJ_mock_nearby_spar_vi",
+      GEOAPIFY: "geoapify_mock_nearby_spar_vi",
+      OSM: "osm:N100002",
+    },
+    name: "SPAR Market Victoria Island",
+    formattedAddress: "Adeola Odeku Street, Victoria Island, Lagos, Nigeria",
+    category: "supermarket",
+    latitude: 6.4275,
+    longitude: 3.4205,
+  },
+  {
+    placeIdByProvider: {
+      GOOGLE: "ChIJ_mock_nearby_medplus_vi",
+      GEOAPIFY: "geoapify_mock_nearby_medplus_vi",
+      OSM: "osm:N100003",
+    },
+    name: "Medplus Pharmacy Victoria Island",
+    formattedAddress: "Ahmadu Bello Way, Victoria Island, Lagos, Nigeria",
+    category: "pharmacy",
+    latitude: 6.4301,
+    longitude: 3.4188,
+  },
+  {
+    placeIdByProvider: {
+      GOOGLE: "ChIJ_mock_nearby_reddington_vi",
+      GEOAPIFY: "geoapify_mock_nearby_reddington_vi",
+      OSM: "osm:N100004",
+    },
+    name: "Reddington Hospital",
+    formattedAddress: "12 Idowu Martins Street, Victoria Island, Lagos, Nigeria",
+    category: "hospital",
+    latitude: 6.4314,
+    longitude: 3.4248,
+  },
+  {
+    placeIdByProvider: {
+      GOOGLE: "ChIJ_mock_nearby_total_ikeja",
+      GEOAPIFY: "geoapify_mock_nearby_total_ikeja",
+      OSM: "osm:N100005",
+    },
+    name: "TotalEnergies Allen Avenue",
+    formattedAddress: "Allen Avenue, Ikeja, Lagos, Nigeria",
+    category: "fuel",
+    latitude: 6.6022,
+    longitude: 3.3521,
+  },
+];
+
+export function buildMockNearbyResults(
+  params: NearbySearchParams,
+  provider: MappingCapabilityProvider
+): NearbyPlaceResult[] {
+  const radius = params.radiusMeters ?? 3000;
+  const limit = params.limit ?? 10;
+  const keyword = params.keyword?.trim().toLowerCase();
+
+  return MOCK_NEARBY_PLACES.map((seed) => {
+    const distanceMeters = Math.round(
+      calculateHaversineDistanceKm(
+        params.latitude,
+        params.longitude,
+        seed.latitude,
+        seed.longitude
+      ) * 1000
+    );
+    return { seed, distanceMeters };
+  })
+    .filter(({ seed, distanceMeters }) => {
+      if (distanceMeters > radius) return false;
+      if (params.category && seed.category !== params.category) return false;
+      if (
+        keyword &&
+        !seed.name.toLowerCase().includes(keyword) &&
+        !seed.formattedAddress.toLowerCase().includes(keyword)
+      ) {
+        return false;
+      }
+      return true;
+    })
+    .sort((a, b) => a.distanceMeters - b.distanceMeters)
+    .slice(0, limit)
+    .map(({ seed, distanceMeters }) => ({
+      placeId: seed.placeIdByProvider[provider],
+      placeProvider: provider,
+      name: seed.name,
+      formattedAddress: seed.formattedAddress,
+      latitude: seed.latitude,
+      longitude: seed.longitude,
+      category: seed.category,
+      distanceMeters,
+      countryCode: "NG",
+    }));
 }

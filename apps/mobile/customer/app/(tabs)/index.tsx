@@ -508,6 +508,15 @@ export default function CustomerHomeScreen() {
               />
             )}
 
+            <Button
+              label="Search for an Address or Place"
+              variant="secondary"
+              onPress={() => {
+                setShowPermissionModal(false);
+                router.push("/profile/address-details?mode=first-launch");
+              }}
+            />
+
             {isAuthenticated && (
               <Button
                 label="Choose Saved Address"

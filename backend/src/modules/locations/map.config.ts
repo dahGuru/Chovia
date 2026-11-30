@@ -127,7 +127,9 @@ export function createMappingProviderRegistry(options?: {
     selection,
     geocoding: primaryAdapter,
     places: primaryAdapter,
+    nearbySearch: primaryAdapter,
     routing: primaryAdapter,
     getClientConfig: () => buildMapClientConfig(stack),
+    getCapabilities: () => primaryAdapter.getCapabilities(),
   };
 }

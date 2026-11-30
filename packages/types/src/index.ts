@@ -36,23 +36,83 @@ export interface StructuredAddress {
   countryCode: string;
 }
 
+export interface GeoBounds {
+  northeast: GeoCoordinates;
+  southwest: GeoCoordinates;
+}
+
 export interface PlaceAutocompletePrediction {
   placeId: string;
   placeProvider?: MappingCapabilityProvider;
   description: string;
   mainText: string;
   secondaryText: string;
+  category?: string | null;
 }
 
 export interface PlaceDetailsResult {
   placeId: string;
   placeProvider?: MappingCapabilityProvider;
+  name?: string | null;
   formattedAddress: string;
   latitude: number;
   longitude: number;
   countryCode: string;
   structuredAddress?: StructuredAddress;
+  viewport?: GeoBounds | null;
 }
+
+export type NearbyPlaceCategory =
+  | "restaurant"
+  | "supermarket"
+  | "pharmacy"
+  | "hospital"
+  | "fuel"
+  | "shopping_mall"
+  | "landmark";
+
+export interface NearbySearchParams {
+  latitude: number;
+  longitude: number;
+  radiusMeters?: number;
+  category?: NearbyPlaceCategory;
+  keyword?: string;
+  limit?: number;
+}
+
+export interface NearbyPlaceResult {
+  placeId: string;
+  placeProvider: MappingCapabilityProvider;
+  name: string;
+  formattedAddress: string;
+  latitude: number;
+  longitude: number;
+  category?: string | null;
+  distanceMeters?: number | null;
+  countryCode: string;
+  structuredAddress?: StructuredAddress;
+}
+
+export interface NearbySearchResponse {
+  places: NearbyPlaceResult[];
+  provider: MappingCapabilityProvider;
+}
+
+export type ProviderCapabilityStatus =
+  | "SUPPORTED"
+  | "UNSUPPORTED"
+  | "NOT_CONFIGURED"
+  | "TEMPORARILY_UNAVAILABLE";
+
+export type LocationCapabilityKey =
+  | "autocomplete"
+  | "placeDetails"
+  | "geocode"
+  | "reverseGeocode"
+  | "nearbySearch"
+  | "routing";
+
+export type ProviderCapabilityMap = Record<LocationCapabilityKey, ProviderCapabilityStatus>;
 
 export interface GeocodeResult {
   latitude: number;

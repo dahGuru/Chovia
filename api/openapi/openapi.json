@@ -7262,6 +7262,12 @@
                           "itemName": {
                             "type": "string"
                           },
+                          "imageUrl": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
                           "unitPriceMinor": {
                             "type": "integer",
                             "minimum": -9007199254740991,
@@ -7605,6 +7611,12 @@
                                 "itemName": {
                                   "type": "string"
                                 },
+                                "imageUrl": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
                                 "unitPriceMinor": {
                                   "type": "integer",
                                   "minimum": -9007199254740991,
@@ -7923,6 +7935,12 @@
                           "itemName": {
                             "type": "string"
                           },
+                          "imageUrl": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
                           "unitPriceMinor": {
                             "type": "integer",
                             "minimum": -9007199254740991,
@@ -8231,6 +8249,12 @@
                           "itemName": {
                             "type": "string"
                           },
+                          "imageUrl": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
                           "unitPriceMinor": {
                             "type": "integer",
                             "minimum": -9007199254740991,
@@ -8518,6 +8542,12 @@
                           "itemName": {
                             "type": "string"
                           },
+                          "imageUrl": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
                           "unitPriceMinor": {
                             "type": "integer",
                             "minimum": -9007199254740991,
@@ -8804,6 +8834,12 @@
                           },
                           "itemName": {
                             "type": "string"
+                          },
+                          "imageUrl": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
                           },
                           "unitPriceMinor": {
                             "type": "integer",
@@ -9116,6 +9152,12 @@
                           },
                           "itemName": {
                             "type": "string"
+                          },
+                          "imageUrl": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
                           },
                           "unitPriceMinor": {
                             "type": "integer",
@@ -14900,6 +14942,12 @@
                                 "itemName": {
                                   "type": "string"
                                 },
+                                "imageUrl": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
                                 "unitPriceMinor": {
                                   "type": "integer",
                                   "minimum": -9007199254740991,
@@ -16681,6 +16729,118 @@
         }
       }
     },
+    "/api/v1/locations/capabilities": {
+      "get": {
+        "tags": [
+          "Locations"
+        ],
+        "description": "Get normalized provider capability status for the active MAP_STACK",
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "stack": {
+                      "type": "string",
+                      "enum": [
+                        "GOOGLE",
+                        "GEOAPIFY_MAPLIBRE",
+                        "OPENSTREETMAP"
+                      ]
+                    },
+                    "provider": {
+                      "type": "string",
+                      "enum": [
+                        "GOOGLE",
+                        "GEOAPIFY",
+                        "OSM"
+                      ]
+                    },
+                    "capabilities": {
+                      "type": "object",
+                      "properties": {
+                        "autocomplete": {
+                          "type": "string",
+                          "enum": [
+                            "SUPPORTED",
+                            "UNSUPPORTED",
+                            "NOT_CONFIGURED",
+                            "TEMPORARILY_UNAVAILABLE"
+                          ]
+                        },
+                        "placeDetails": {
+                          "type": "string",
+                          "enum": [
+                            "SUPPORTED",
+                            "UNSUPPORTED",
+                            "NOT_CONFIGURED",
+                            "TEMPORARILY_UNAVAILABLE"
+                          ]
+                        },
+                        "geocode": {
+                          "type": "string",
+                          "enum": [
+                            "SUPPORTED",
+                            "UNSUPPORTED",
+                            "NOT_CONFIGURED",
+                            "TEMPORARILY_UNAVAILABLE"
+                          ]
+                        },
+                        "reverseGeocode": {
+                          "type": "string",
+                          "enum": [
+                            "SUPPORTED",
+                            "UNSUPPORTED",
+                            "NOT_CONFIGURED",
+                            "TEMPORARILY_UNAVAILABLE"
+                          ]
+                        },
+                        "nearbySearch": {
+                          "type": "string",
+                          "enum": [
+                            "SUPPORTED",
+                            "UNSUPPORTED",
+                            "NOT_CONFIGURED",
+                            "TEMPORARILY_UNAVAILABLE"
+                          ]
+                        },
+                        "routing": {
+                          "type": "string",
+                          "enum": [
+                            "SUPPORTED",
+                            "UNSUPPORTED",
+                            "NOT_CONFIGURED",
+                            "TEMPORARILY_UNAVAILABLE"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "autocomplete",
+                        "placeDetails",
+                        "geocode",
+                        "reverseGeocode",
+                        "nearbySearch",
+                        "routing"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "stack",
+                    "provider",
+                    "capabilities"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/locations/autocomplete": {
       "get": {
         "tags": [
@@ -16741,6 +16901,12 @@
                           },
                           "secondaryText": {
                             "type": "string"
+                          },
+                          "category": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
                           }
                         },
                         "required": [
@@ -16811,6 +16977,12 @@
                         "OSM"
                       ]
                     },
+                    "name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
                     "formattedAddress": {
                       "type": "string"
                     },
@@ -16858,6 +17030,55 @@
                         "countryCode"
                       ],
                       "additionalProperties": false
+                    },
+                    "viewport": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "northeast": {
+                              "type": "object",
+                              "properties": {
+                                "latitude": {
+                                  "type": "number"
+                                },
+                                "longitude": {
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "latitude",
+                                "longitude"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "southwest": {
+                              "type": "object",
+                              "properties": {
+                                "latitude": {
+                                  "type": "number"
+                                },
+                                "longitude": {
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "latitude",
+                                "longitude"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "required": [
+                            "northeast",
+                            "southwest"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -17094,6 +17315,210 @@
                     "latitude",
                     "longitude",
                     "formattedAddress"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/locations/nearby": {
+      "get": {
+        "tags": [
+          "Locations"
+        ],
+        "description": "Search real-world nearby places around Nigerian coordinates using the active geospatial provider (independent of CHOVIA restaurant discovery)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "number",
+              "minimum": -90,
+              "maximum": 90
+            },
+            "in": "query",
+            "name": "lat",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "number",
+              "minimum": -180,
+              "maximum": 180
+            },
+            "in": "query",
+            "name": "lon",
+            "required": true
+          },
+          {
+            "schema": {
+              "default": 3000,
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 25000
+            },
+            "in": "query",
+            "name": "radius",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "restaurant",
+                "supermarket",
+                "pharmacy",
+                "hospital",
+                "fuel",
+                "shopping_mall",
+                "landmark"
+              ]
+            },
+            "in": "query",
+            "name": "category",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "in": "query",
+            "name": "keyword",
+            "required": false
+          },
+          {
+            "schema": {
+              "default": 10,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 20
+            },
+            "in": "query",
+            "name": "limit",
+            "required": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "places": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "placeId": {
+                            "type": "string"
+                          },
+                          "placeProvider": {
+                            "type": "string",
+                            "enum": [
+                              "GOOGLE",
+                              "GEOAPIFY",
+                              "OSM"
+                            ]
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "formattedAddress": {
+                            "type": "string"
+                          },
+                          "latitude": {
+                            "type": "number"
+                          },
+                          "longitude": {
+                            "type": "number"
+                          },
+                          "category": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "distanceMeters": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "countryCode": {
+                            "type": "string"
+                          },
+                          "structuredAddress": {
+                            "type": "object",
+                            "properties": {
+                              "street": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "city": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "state": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "postalCode": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "countryCode": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "countryCode"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "required": [
+                          "placeId",
+                          "placeProvider",
+                          "name",
+                          "formattedAddress",
+                          "latitude",
+                          "longitude",
+                          "countryCode"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "provider": {
+                      "type": "string",
+                      "enum": [
+                        "GOOGLE",
+                        "GEOAPIFY",
+                        "OSM"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "places",
+                    "provider"
                   ],
                   "additionalProperties": false
                 }

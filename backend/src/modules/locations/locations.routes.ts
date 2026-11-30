@@ -8,8 +8,11 @@ import {
   geocodeQuerySchema,
   geocodeResponseSchema,
   mapClientConfigResponseSchema,
+  nearbySearchQuerySchema,
+  nearbySearchResponseSchema,
   placeDetailsQuerySchema,
   placeDetailsResponseSchema,
+  providerCapabilitiesResponseSchema,
   reverseGeocodeQuerySchema,
   routeResponseSchema,
 } from "./dto/location.dto.js";
@@ -29,6 +32,23 @@ export const locationsRoutes: FastifyPluginAsync = async (fastify) => {
     },
     async (_request, reply) => {
       return reply.status(200).send(locationService.getClientConfig());
+    }
+  );
+
+  fastify.get(
+    "/capabilities",
+    {
+      config: { rateLimit: { max: 120, timeWindow: "1 minute" } },
+      schema: {
+        description: "Get normalized provider capability status for the active MAP_STACK",
+        tags: ["Locations"],
+        response: {
+          200: providerCapabilitiesResponseSchema,
+        },
+      },
+    },
+    async (_request, reply) => {
+      return reply.status(200).send(locationService.getCapabilities());
     }
   );
 
@@ -111,6 +131,38 @@ export const locationsRoutes: FastifyPluginAsync = async (fastify) => {
     async (request, reply) => {
       const query = geocodeQuerySchema.parse(request.query);
       const result = await locationService.geocode(query.address);
+      return reply.status(200).send(result);
+    }
+  );
+
+  fastify.get(
+    "/nearby",
+    {
+      config: { rateLimit: { max: 60, timeWindow: "1 minute" } },
+      schema: {
+        description:
+          "Search real-world nearby places around Nigerian coordinates using the active geospatial provider (independent of CHOVIA restaurant discovery)",
+        tags: ["Locations"],
+        querystring: nearbySearchQuerySchema,
+        response: {
+          200: nearbySearchResponseSchema,
+        },
+      },
+    },
+    async (request, reply) => {
+      const query = nearbySearchQuerySchema.parse(request.query);
+      assertNigerianCoordinates(
+        { latitude: query.lat, longitude: query.lon },
+        "nearby search"
+      );
+      const result = await locationService.nearbySearch({
+        latitude: query.lat,
+        longitude: query.lon,
+        radiusMeters: query.radius,
+        ...(query.category !== undefined ? { category: query.category } : {}),
+        ...(query.keyword !== undefined ? { keyword: query.keyword } : {}),
+        limit: query.limit,
+      });
       return reply.status(200).send(result);
     }
   );

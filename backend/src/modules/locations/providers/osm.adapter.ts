@@ -1,4 +1,4 @@
-import { BadRequestError } from "../../../common/errors/api-error.js";
+import { AppError, BadRequestError } from "../../../common/errors/api-error.js";
 import { env } from "../../../config/env.js";
 import { calculateHaversineDistanceKm } from "../../../utils/geo.js";
 import {
@@ -6,19 +6,36 @@ import {
   assertNigeriaCountryCode,
   assertNigerianCoordinates,
   buildHaversineFallbackRoute,
+  buildMockNearbyResults,
   validateCoordinates,
 } from "../nigeria-bounds.js";
 import { fetchProviderJson } from "./http-client.js";
 import type {
+  CapabilityAwareProvider,
   GeoCoordinates,
   GeocodeResult,
   GeocodingProvider,
+  NearbyPlaceCategory,
+  NearbyPlaceResult,
+  NearbySearchParams,
+  NearbySearchProvider,
   PlaceAutocompletePrediction,
   PlaceDetailsResult,
   PlacesProvider,
+  ProviderCapabilityMap,
   RouteCalculationResult,
   RoutingProvider,
 } from "./mapping-provider.interface.js";
+
+const OSM_OVERPASS_TAG_MAP: Record<NearbyPlaceCategory, string> = {
+  restaurant: '["amenity"="restaurant"]',
+  supermarket: '["shop"="supermarket"]',
+  pharmacy: '["amenity"="pharmacy"]',
+  hospital: '["amenity"="hospital"]',
+  fuel: '["amenity"="fuel"]',
+  shopping_mall: '["shop"="mall"]',
+  landmark: '["tourism"~"attraction|monument|viewpoint"]',
+};
 
 interface NominatimResult {
   place_id?: number | string;
@@ -46,21 +63,31 @@ function buildOsmPlaceId(item: NominatimResult): string {
   return `osm:${item.place_id ?? "unknown"}`;
 }
 
-export class OsmAdapter implements GeocodingProvider, PlacesProvider, RoutingProvider {
+export class OsmAdapter
+  implements
+    GeocodingProvider,
+    PlacesProvider,
+    NearbySearchProvider,
+    RoutingProvider,
+    CapabilityAwareProvider
+{
   readonly provider = "OSM" as const;
   private readonly geocodingUrl: string;
   private readonly routingUrl: string;
+  private readonly placesUrl: string;
   private readonly userAgent: string;
   private readonly isMock: boolean;
 
   constructor(options?: {
     geocodingUrl?: string;
     routingUrl?: string;
+    placesUrl?: string;
     userAgent?: string;
     isMock?: boolean;
   }) {
     this.geocodingUrl = (options?.geocodingUrl ?? (env.OSM_GEOCODING_URL || "")).replace(/\/+$/, "");
     this.routingUrl = (options?.routingUrl ?? (env.OSM_ROUTING_URL || "")).replace(/\/+$/, "");
+    this.placesUrl = (options?.placesUrl ?? (env.OSM_PLACES_URL || "")).replace(/\/+$/, "");
     this.userAgent = options?.userAgent ?? env.OSM_USER_AGENT;
 
     const isStrictEnv = env.NODE_ENV === "production" || env.NODE_ENV === "staging";
@@ -423,5 +450,116 @@ export class OsmAdapter implements GeocodingProvider, PlacesProvider, RoutingPro
     }
 
     return buildHaversineFallbackRoute(origin, destination, "OSM");
+  }
+
+  async nearbySearch(params: NearbySearchParams): Promise<NearbyPlaceResult[]> {
+    assertNigerianCoordinates(
+      { latitude: params.latitude, longitude: params.longitude },
+      "nearby search"
+    );
+
+    if (!this.placesUrl) {
+      throw new AppError(
+        501,
+        "MAPPING_CAPABILITY_UNSUPPORTED",
+        "Nearby Search is not configured for OpenStreetMap. Configure a self-hosted Overpass or OSM Places endpoint via OSM_PLACES_URL."
+      );
+    }
+
+    if (this.placesUrl.includes("overpass-api.de")) {
+      throw new BadRequestError(
+        "Public overpass-api.de cannot be used for application Nearby Search. Configure a self-hosted Overpass endpoint."
+      );
+    }
+
+    if (this.isMock) {
+      return buildMockNearbyResults(params, "OSM");
+    }
+
+    const radiusMeters = Math.min(params.radiusMeters ?? 3000, 25_000);
+    const limit = Math.min(params.limit ?? 10, 20);
+    const tagFilter = params.category
+      ? OSM_OVERPASS_TAG_MAP[params.category]
+      : '["amenity"~"restaurant|pharmacy|hospital|fuel"]';
+
+    const query = `[out:json][timeout:10];(node${tagFilter}(around:${radiusMeters},${params.latitude},${params.longitude});way${tagFilter}(around:${radiusMeters},${params.latitude},${params.longitude}););out center ${limit};`;
+
+    const data = await fetchProviderJson<{
+      elements?: Array<{
+        type?: string;
+        id?: number;
+        lat?: number;
+        lon?: number;
+        center?: { lat?: number; lon?: number };
+        tags?: Record<string, string>;
+      }>;
+    }>(this.placesUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "User-Agent": this.userAgent,
+      },
+      body: new URLSearchParams({ data: query }).toString(),
+      providerLabel: "OSM Overpass Nearby Search",
+    });
+
+    const keyword = params.keyword?.trim().toLowerCase();
+    const results: NearbyPlaceResult[] = [];
+    for (const el of data.elements ?? []) {
+      const lat = el.lat ?? el.center?.lat;
+      const lon = el.lon ?? el.center?.lon;
+      const name = el.tags?.name;
+      if (!el.id || typeof lat !== "number" || typeof lon !== "number" || !name) continue;
+
+      const street = [el.tags?.["addr:housenumber"], el.tags?.["addr:street"]]
+        .filter(Boolean)
+        .join(" ");
+      const city = el.tags?.["addr:city"] ?? el.tags?.["addr:town"] ?? "";
+      const state = el.tags?.["addr:state"] ?? "";
+      const formattedAddress =
+        [street, city, state, "Nigeria"].filter(Boolean).join(", ") || `${name}, Nigeria`;
+
+      if (
+        keyword &&
+        !name.toLowerCase().includes(keyword) &&
+        !formattedAddress.toLowerCase().includes(keyword)
+      ) {
+        continue;
+      }
+
+      const distanceMeters = Math.round(
+        calculateHaversineDistanceKm(params.latitude, params.longitude, lat, lon) * 1000
+      );
+      if (distanceMeters > radiusMeters) continue;
+
+      const prefix = el.type?.[0]?.toUpperCase() ?? "N";
+      results.push({
+        placeId: `osm:${prefix}${el.id}`,
+        placeProvider: "OSM",
+        name,
+        formattedAddress,
+        latitude: lat,
+        longitude: lon,
+        category: params.category ?? el.tags?.amenity ?? el.tags?.shop ?? el.tags?.tourism ?? null,
+        distanceMeters,
+        countryCode: "NG",
+      });
+    }
+
+    return results.sort((a, b) => (a.distanceMeters ?? 0) - (b.distanceMeters ?? 0)).slice(0, limit);
+  }
+
+  getCapabilities(): ProviderCapabilityMap {
+    const geoStatus = this.isMock || Boolean(this.geocodingUrl) ? "SUPPORTED" : "NOT_CONFIGURED";
+    const routeStatus = this.isMock || Boolean(this.routingUrl) ? "SUPPORTED" : "NOT_CONFIGURED";
+    const nearbyStatus = this.placesUrl ? "SUPPORTED" : "NOT_CONFIGURED";
+    return {
+      autocomplete: geoStatus,
+      placeDetails: geoStatus,
+      geocode: geoStatus,
+      reverseGeocode: geoStatus,
+      nearbySearch: nearbyStatus,
+      routing: routeStatus,
+    };
   }
 }

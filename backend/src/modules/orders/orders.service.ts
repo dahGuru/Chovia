@@ -42,6 +42,7 @@ interface OrderRecord {
     unitPrice: unknown;
     quantity: number;
     lineTotal: unknown;
+    menuItem?: { imageUrl?: string | null } | null;
   }>;
   statusHistory?: Array<{
     id: string;
@@ -122,6 +123,7 @@ export function serializeOrder(order: OrderRecord): OrderResponseDto {
     return {
       id: item.id,
       itemName: item.itemName,
+      imageUrl: item.menuItem?.imageUrl ?? null,
       unitPriceMinor,
       unitPriceFormatted: formatCurrency(unitPriceMinor),
       quantity: item.quantity,
@@ -389,7 +391,7 @@ export class OrdersService {
       prisma.order.findMany({
         where,
         include: {
-          items: true,
+          items: { include: { menuItem: { select: { imageUrl: true } } } },
           restaurant: true,
           payment: true,
           statusHistory: true,
@@ -429,7 +431,7 @@ export class OrdersService {
     const order = await prisma.order.findUnique({
       where: { id: orderId },
       include: {
-        items: true,
+        items: { include: { menuItem: { select: { imageUrl: true } } } },
         restaurant: true,
         payment: true,
         customer: {

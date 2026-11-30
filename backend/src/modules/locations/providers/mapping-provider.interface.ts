@@ -1,24 +1,40 @@
 import type {
+  GeoBounds,
   GeoCoordinates,
   GeocodeResult,
+  LocationCapabilityKey,
   MapClientConfig,
   MapRenderProvider,
   MapStack,
   MappingCapabilityProvider,
+  NearbyPlaceCategory,
+  NearbyPlaceResult,
+  NearbySearchParams,
+  NearbySearchResponse,
   PlaceAutocompletePrediction,
   PlaceDetailsResult,
+  ProviderCapabilityMap,
+  ProviderCapabilityStatus,
   RouteCalculationResult,
 } from "@chovia/types";
 
 export type {
+  GeoBounds,
   GeoCoordinates,
   GeocodeResult,
+  LocationCapabilityKey,
   MapClientConfig,
   MapRenderProvider,
   MapStack,
   MappingCapabilityProvider,
+  NearbyPlaceCategory,
+  NearbyPlaceResult,
+  NearbySearchParams,
+  NearbySearchResponse,
   PlaceAutocompletePrediction,
   PlaceDetailsResult,
+  ProviderCapabilityMap,
+  ProviderCapabilityStatus,
   RouteCalculationResult,
 };
 
@@ -32,6 +48,15 @@ export interface PlacesProvider {
   readonly provider: MappingCapabilityProvider;
   autocompletePlaces(input: string, sessionToken?: string): Promise<PlaceAutocompletePrediction[]>;
   getPlaceDetails(placeId: string, sessionToken?: string): Promise<PlaceDetailsResult>;
+}
+
+export interface NearbySearchProvider {
+  readonly provider: MappingCapabilityProvider;
+  nearbySearch(params: NearbySearchParams): Promise<NearbyPlaceResult[]>;
+}
+
+export interface CapabilityAwareProvider {
+  getCapabilities(): ProviderCapabilityMap;
 }
 
 export interface RoutingProvider {
@@ -55,8 +80,10 @@ export interface MappingProviderRegistry {
   selection: MapCapabilitySelection;
   geocoding: GeocodingProvider;
   places: PlacesProvider;
+  nearbySearch: NearbySearchProvider;
   routing: RoutingProvider;
   getClientConfig(): MapClientConfig;
+  getCapabilities(): ProviderCapabilityMap;
 }
 
 export interface ValidateLocationSelectionInput {

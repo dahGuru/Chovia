@@ -9,6 +9,7 @@ export interface CheckoutRequestDto {
 export interface OrderItemResponseDto {
   id: string;
   itemName: string;
+  imageUrl?: string | null;
   unitPriceMinor: number;
   unitPriceFormatted: string;
   quantity: number;

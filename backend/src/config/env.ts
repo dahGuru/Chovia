@@ -17,6 +17,7 @@ function validateSelectedMapStackEnv(
     OSM_TILE_URL: string;
     OSM_GEOCODING_URL: string;
     OSM_ROUTING_URL: string;
+    OSM_PLACES_URL?: string;
   },
   envName: "production" | "staging",
   ctx: z.RefinementCtx
@@ -77,6 +78,14 @@ function validateSelectedMapStackEnv(
         code: z.ZodIssueCode.custom,
         path: ["OSM_ROUTING_URL"],
         message: `OSM_ROUTING_URL is required in ${envName} when MAP_STACK=OPENSTREETMAP.`,
+      });
+    }
+
+    if (data.OSM_PLACES_URL && data.OSM_PLACES_URL.includes("overpass-api.de")) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["OSM_PLACES_URL"],
+        message: `Public overpass-api.de cannot be used in ${envName}. Configure a self-hosted Overpass or OSM Places endpoint.`,
       });
     }
   }
@@ -167,6 +176,7 @@ export const environmentSchema = z
     OSM_TILE_URL: z.string().default(""),
     OSM_GEOCODING_URL: z.string().default(""),
     OSM_ROUTING_URL: z.string().default(""),
+    OSM_PLACES_URL: z.string().default(""),
     OSM_USER_AGENT: z.string().default("CHOVIA-Backend/1.0"),
 
     // Expo Push Notifications

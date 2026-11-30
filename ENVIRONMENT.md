@@ -15,7 +15,7 @@ This repository contains multiple independently configured applications. Do not 
    - **Mapping Stack (`MAP_STACK`)**: Select `GOOGLE`, `GEOAPIFY_MAPLIBRE`, or `OPENSTREETMAP` (default `GOOGLE`). Only credentials for the active `MAP_STACK` are required when `MOCK_INTEGRATIONS=false`:
      - `MAP_STACK=GOOGLE`: `GOOGLE_MAPS_API_KEY` (server), optional `GOOGLE_MAPS_BROWSER_API_KEY`.
      - `MAP_STACK=GEOAPIFY_MAPLIBRE`: `GEOAPIFY_API_KEY` (server), optional `GEOAPIFY_BROWSER_API_KEY` (domain-restricted for MapLibre client tiles/styles).
-     - `MAP_STACK=OPENSTREETMAP`: `OSM_TILE_URL`, `OSM_GEOCODING_URL`, `OSM_ROUTING_URL` (self-hosted/commercial endpoints; public `nominatim.openstreetmap.org` and `tile.openstreetmap.org` are forbidden in staging/production).
+     - `MAP_STACK=OPENSTREETMAP`: `OSM_TILE_URL`, `OSM_GEOCODING_URL`, `OSM_ROUTING_URL`, optional `OSM_PLACES_URL` for Overpass-backed Nearby Search (self-hosted/commercial endpoints; public `nominatim.openstreetmap.org`, `tile.openstreetmap.org`, and `overpass-api.de` are forbidden in staging/production).
    - **Sentry / Expo Push (`SENTRY_DSN`, `EXPO_ACCESS_TOKEN`)**: Optional locally; required in staging/production.
 6. Keep `MOCK_INTEGRATIONS` aligned with your intended test mode (`true` allows local development without external API calls, while `false` exercises real providers). Do not use mock mode as evidence that a real provider integration works.
 
@@ -81,8 +81,8 @@ Run `ipconfig` (Windows) or `ifconfig` / `ip addr` (macOS/Linux) to find your ac
    - Set `MOCK_INTEGRATIONS=false`, `MAP_STACK=GEOAPIFY_MAPLIBRE`, `GEOAPIFY_API_KEY=<server-key>`, and `GEOAPIFY_BROWSER_API_KEY=<domain-restricted-key>`.
    - Restart backend and verify `GET /api/v1/locations/config` returns `renderProvider: "MAPLIBRE"` with `styleUrl` and `tileUrlTemplate`.
 3. **OpenStreetMap (`MAP_STACK=OPENSTREETMAP`):**
-   - Deploy self-hosted/commercial OSM infrastructure (TileServer GL/OpenMapTiles, Nominatim/Photon, OSRM) and set `OSM_TILE_URL`, `OSM_GEOCODING_URL`, and `OSM_ROUTING_URL` (public `nominatim.openstreetmap.org` and `tile.openstreetmap.org` are rejected in staging/production).
-   - Restart backend and verify `GET /api/v1/locations/config` returns `renderProvider: "OSM_TILE"`.
+   - Deploy self-hosted/commercial OSM infrastructure (TileServer GL/OpenMapTiles, Nominatim/Photon, OSRM, and optional Overpass API for Nearby Search) and set `OSM_TILE_URL`, `OSM_GEOCODING_URL`, `OSM_ROUTING_URL`, and optional `OSM_PLACES_URL` (public `nominatim.openstreetmap.org`, `tile.openstreetmap.org`, and `overpass-api.de` are rejected in staging/production).
+   - Restart backend and verify `GET /api/v1/locations/config` returns `renderProvider: "OSM_TILE"` and `GET /api/v1/locations/capabilities` reports capability support accurately.
 
 ## Mobile Native Development Builds (Maps & Background GPS)
 

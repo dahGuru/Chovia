@@ -293,7 +293,11 @@ export default function CustomerOrdersScreen() {
                   <View key={order.id} style={styles.card} className="p-3">
                     <View className="flex-row items-start gap-3">
                       <Image
-                        source={fallbackDishImg}
+                        source={
+                          firstItem?.imageUrl
+                            ? { uri: firstItem.imageUrl }
+                            : fallbackDishImg
+                        }
                         className="h-[88px] w-[88px] rounded-[20px] bg-chovia-background"
                         resizeMode="cover"
                       />

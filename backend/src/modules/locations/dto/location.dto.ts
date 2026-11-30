@@ -19,6 +19,7 @@ export const placeAutocompletePredictionSchema = z
     description: z.string(),
     mainText: z.string(),
     secondaryText: z.string(),
+    category: z.string().nullable().optional(),
   })
   .strict();
 
@@ -43,15 +44,34 @@ export const structuredAddressSchema = z
   })
   .strict();
 
+export const geoBoundsSchema = z
+  .object({
+    northeast: z
+      .object({
+        latitude: z.number(),
+        longitude: z.number(),
+      })
+      .strict(),
+    southwest: z
+      .object({
+        latitude: z.number(),
+        longitude: z.number(),
+      })
+      .strict(),
+  })
+  .strict();
+
 export const placeDetailsResponseSchema = z
   .object({
     placeId: z.string(),
     placeProvider: mappingProviderEnum.optional(),
+    name: z.string().nullable().optional(),
     formattedAddress: z.string(),
     latitude: z.number(),
     longitude: z.number(),
     countryCode: z.string(),
     structuredAddress: structuredAddressSchema.optional(),
+    viewport: geoBoundsSchema.nullable().optional(),
   })
   .strict();
 
@@ -131,5 +151,78 @@ export const mapClientConfigResponseSchema = z
       })
       .strict(),
     defaultCenter: coordinatePointSchema,
+  })
+  .strict();
+
+export const nearbyPlaceCategoryEnum = z.enum([
+  "restaurant",
+  "supermarket",
+  "pharmacy",
+  "hospital",
+  "fuel",
+  "shopping_mall",
+  "landmark",
+]);
+
+export const nearbySearchQuerySchema = z.object({
+  lat: z.coerce
+    .number()
+    .min(GEOSPATIAL_CONSTRAINTS.latitude.min)
+    .max(GEOSPATIAL_CONSTRAINTS.latitude.max),
+  lon: z.coerce
+    .number()
+    .min(GEOSPATIAL_CONSTRAINTS.longitude.min)
+    .max(GEOSPATIAL_CONSTRAINTS.longitude.max),
+  radius: z.coerce.number().int().min(100).max(25_000).default(3000),
+  category: nearbyPlaceCategoryEnum.optional(),
+  keyword: z.string().trim().min(1).max(100).optional(),
+  limit: z.coerce.number().int().min(1).max(20).default(10),
+});
+
+export type NearbySearchQueryDto = z.infer<typeof nearbySearchQuerySchema>;
+
+export const nearbyPlaceSchema = z
+  .object({
+    placeId: z.string(),
+    placeProvider: mappingProviderEnum,
+    name: z.string(),
+    formattedAddress: z.string(),
+    latitude: z.number(),
+    longitude: z.number(),
+    category: z.string().nullable().optional(),
+    distanceMeters: z.number().int().nonnegative().nullable().optional(),
+    countryCode: z.string(),
+    structuredAddress: structuredAddressSchema.optional(),
+  })
+  .strict();
+
+export const nearbySearchResponseSchema = z
+  .object({
+    places: z.array(nearbyPlaceSchema),
+    provider: mappingProviderEnum,
+  })
+  .strict();
+
+export const providerCapabilityStatusEnum = z.enum([
+  "SUPPORTED",
+  "UNSUPPORTED",
+  "NOT_CONFIGURED",
+  "TEMPORARILY_UNAVAILABLE",
+]);
+
+export const providerCapabilitiesResponseSchema = z
+  .object({
+    stack: mapStackEnum,
+    provider: mappingProviderEnum,
+    capabilities: z
+      .object({
+        autocomplete: providerCapabilityStatusEnum,
+        placeDetails: providerCapabilityStatusEnum,
+        geocode: providerCapabilityStatusEnum,
+        reverseGeocode: providerCapabilityStatusEnum,
+        nearbySearch: providerCapabilityStatusEnum,
+        routing: providerCapabilityStatusEnum,
+      })
+      .strict(),
   })
   .strict();

@@ -11,8 +11,12 @@ import type {
   MapClientConfig,
   MapStack,
   MappingProviderRegistry,
+  NearbyPlaceResult,
+  NearbySearchParams,
+  NearbySearchResponse,
   PlaceAutocompletePrediction,
   PlaceDetailsResult,
+  ProviderCapabilityMap,
   RouteCalculationResult,
   ValidateLocationSelectionInput,
   ValidatedLocationSelection,
@@ -23,6 +27,7 @@ const CACHE_TTL_SECONDS = {
   placeDetails: 86_400,
   geocode: 86_400,
   reverseGeocode: 3_600,
+  nearbySearch: 300,
   route: 600,
 } as const;
 
@@ -60,6 +65,18 @@ export class LocationService {
 
   getActiveStack(): MapStack {
     return this.registry.selection.stack;
+  }
+
+  getCapabilities(): {
+    stack: MapStack;
+    provider: MappingProviderRegistry["selection"]["geospatialDataProvider"];
+    capabilities: ProviderCapabilityMap;
+  } {
+    return {
+      stack: this.registry.selection.stack,
+      provider: this.registry.selection.geospatialDataProvider,
+      capabilities: this.registry.getCapabilities(),
+    };
   }
 
   private async getCachedOrFetch<T>(
@@ -153,6 +170,34 @@ export class LocationService {
     return this.getCachedOrFetch(key, CACHE_TTL_SECONDS.geocode, () =>
       this.registry.geocoding.geocode(trimmed)
     );
+  }
+
+  async nearbySearch(params: NearbySearchParams): Promise<NearbySearchResponse> {
+    assertNigerianCoordinates(
+      { latitude: params.latitude, longitude: params.longitude },
+      "nearby search"
+    );
+    const radiusMeters = Math.min(Math.max(params.radiusMeters ?? 3000, 100), 25_000);
+    const limit = Math.min(Math.max(params.limit ?? 10, 1), 20);
+    const provider = this.registry.nearbySearch.provider;
+    const normalizedKeyword = params.keyword?.trim().toLowerCase() ?? "";
+    const key = `chovia:loc:nb:${provider}:${roundCoordForCache(params.latitude, 3)}:${roundCoordForCache(params.longitude, 3)}:${radiusMeters}:${params.category ?? "all"}:${limit}:${hashKey(normalizedKeyword)}`;
+
+    const places = await this.getCachedOrFetch<NearbyPlaceResult[]>(
+      key,
+      CACHE_TTL_SECONDS.nearbySearch,
+      () =>
+        this.registry.nearbySearch.nearbySearch({
+          ...params,
+          radiusMeters,
+          limit,
+        })
+    );
+
+    return {
+      places,
+      provider,
+    };
   }
 
   async calculateRoute(

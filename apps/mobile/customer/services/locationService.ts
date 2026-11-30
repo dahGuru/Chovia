@@ -1,14 +1,20 @@
+import axios from "axios";
 import * as Location from "expo-location";
 import { Linking } from "react-native";
 import type {
   GeoCoordinates,
   MapClientConfig,
+  MapStack,
   MappingCapabilityProvider,
+  NearbyPlaceResult,
+  NearbySearchParams,
+  NearbySearchResponse,
+  ProviderCapabilityMap,
   RouteCalculationResult,
 } from "@chovia/types";
-import { api } from "./api";
+import { api, normalizeApiError } from "./api";
 
-export type { GeoCoordinates };
+export type { GeoCoordinates, NearbyPlaceResult, NearbySearchParams, NearbySearchResponse };
 
 export interface PlacePredictionDto {
   placeId: string;
@@ -52,6 +58,35 @@ export class CustomerLocationError extends Error {
     this.name = "CustomerLocationError";
     this.code = code;
   }
+}
+
+export function isLocationRequestCancelled(error: unknown): boolean {
+  if (axios.isCancel(error)) return true;
+  if (error && typeof error === "object") {
+    const record = error as { code?: string; name?: string };
+    if (
+      record.code === "ERR_CANCELED" ||
+      record.name === "AbortError" ||
+      record.name === "CanceledError"
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function formatLocationApiError(error: unknown, fallback: string): string {
+  const normalized = normalizeApiError(error);
+  if (normalized.code === "MAPPING_CAPABILITY_UNSUPPORTED") {
+    return "This location operation is not supported by the active map provider.";
+  }
+  if (normalized.code === "MAPPING_PROVIDER_TIMEOUT" || normalized.code === "TIMEOUT_ERROR") {
+    return "Location search timed out. Please check your connection and try again.";
+  }
+  if (normalized.code === "NETWORK_ERROR") {
+    return "No internet connection. Please check your network and retry.";
+  }
+  return normalized.message || fallback;
 }
 
 export const locationService = {
@@ -132,7 +167,11 @@ export const locationService = {
     }
   },
 
-  async autocomplete(input: string, sessionToken?: string): Promise<PlacePredictionDto[]> {
+  async autocomplete(
+    input: string,
+    sessionToken?: string,
+    signal?: AbortSignal
+  ): Promise<PlacePredictionDto[]> {
     const { data } = await api.get<{ predictions: PlacePredictionDto[] }>(
       "/locations/autocomplete",
       {
@@ -140,6 +179,7 @@ export const locationService = {
           input,
           ...(sessionToken ? { sessionToken } : {}),
         },
+        ...(signal ? { signal } : {}),
       }
     );
     return data.predictions;
@@ -159,6 +199,37 @@ export const locationService = {
     const { data } = await api.get<ReverseGeocodeDto>("/locations/reverse-geocode", {
       params: { latitude, longitude },
     });
+    return data;
+  },
+
+  async nearbySearch(
+    params: NearbySearchParams,
+    signal?: AbortSignal
+  ): Promise<NearbySearchResponse> {
+    const { data } = await api.get<NearbySearchResponse>("/locations/nearby", {
+      params: {
+        lat: params.latitude,
+        lon: params.longitude,
+        ...(params.radiusMeters !== undefined ? { radius: params.radiusMeters } : {}),
+        ...(params.category ? { category: params.category } : {}),
+        ...(params.keyword ? { keyword: params.keyword } : {}),
+        ...(params.limit !== undefined ? { limit: params.limit } : {}),
+      },
+      ...(signal ? { signal } : {}),
+    });
+    return data;
+  },
+
+  async getCapabilities(): Promise<{
+    stack: MapStack;
+    provider: MappingCapabilityProvider;
+    capabilities: ProviderCapabilityMap;
+  }> {
+    const { data } = await api.get<{
+      stack: MapStack;
+      provider: MappingCapabilityProvider;
+      capabilities: ProviderCapabilityMap;
+    }>("/locations/capabilities");
     return data;
   },
 

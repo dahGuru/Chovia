@@ -6,23 +6,44 @@ import {
   assertNigeriaCountryCode,
   assertNigerianCoordinates,
   buildHaversineFallbackRoute,
+  buildMockNearbyResults,
   validateCoordinates,
 } from "../nigeria-bounds.js";
 import { fetchProviderJson } from "./http-client.js";
 import type {
+  CapabilityAwareProvider,
   GeoCoordinates,
   GeocodeResult,
   GeocodingProvider,
+  NearbyPlaceCategory,
+  NearbyPlaceResult,
+  NearbySearchParams,
+  NearbySearchProvider,
   PlaceAutocompletePrediction,
   PlaceDetailsResult,
   PlacesProvider,
+  ProviderCapabilityMap,
   RouteCalculationResult,
   RoutingProvider,
 } from "./mapping-provider.interface.js";
 
+const GEOAPIFY_CATEGORY_MAP: Record<NearbyPlaceCategory, string> = {
+  restaurant: "catering.restaurant",
+  supermarket: "commercial.supermarket",
+  pharmacy: "healthcare.pharmacy",
+  hospital: "healthcare.hospital",
+  fuel: "service.vehicle.fuel",
+  shopping_mall: "commercial.shopping_mall",
+  landmark: "tourism.sights",
+};
+
+const DEFAULT_GEOAPIFY_CATEGORIES =
+  "catering.restaurant,commercial.supermarket,healthcare.pharmacy,healthcare.hospital,commercial.shopping_mall,tourism.sights";
+
 interface GeoapifyFeature {
   properties?: {
     place_id?: string;
+    name?: string;
     formatted?: string;
     address_line1?: string;
     address_line2?: string;
@@ -31,9 +52,12 @@ interface GeoapifyFeature {
     state?: string;
     postcode?: string;
     country_code?: string;
+    categories?: string[];
+    distance?: number;
     lat?: number;
     lon?: number;
   };
+  bbox?: [number, number, number, number];
   geometry?: {
     type?: string;
     coordinates?: [number, number];
@@ -49,7 +73,14 @@ function extractFeatureCoords(feature: GeoapifyFeature): GeoCoordinates | null {
   return null;
 }
 
-export class GeoapifyAdapter implements GeocodingProvider, PlacesProvider, RoutingProvider {
+export class GeoapifyAdapter
+  implements
+    GeocodingProvider,
+    PlacesProvider,
+    NearbySearchProvider,
+    RoutingProvider,
+    CapabilityAwareProvider
+{
   readonly provider = "GEOAPIFY" as const;
   private readonly apiKey: string;
   private readonly isMock: boolean;
@@ -177,6 +208,7 @@ export class GeoapifyAdapter implements GeocodingProvider, PlacesProvider, Routi
     return {
       placeId: props.place_id ?? cleanId,
       placeProvider: "GEOAPIFY",
+      ...(props.name ? { name: props.name } : {}),
       formattedAddress: props.formatted,
       latitude: coords.latitude,
       longitude: coords.longitude,
@@ -188,6 +220,14 @@ export class GeoapifyAdapter implements GeocodingProvider, PlacesProvider, Routi
         postalCode: props.postcode ?? null,
         countryCode: "NG",
       },
+      ...(Array.isArray(feature?.bbox) && feature.bbox.length === 4
+        ? {
+            viewport: {
+              southwest: { latitude: feature.bbox[1], longitude: feature.bbox[0] },
+              northeast: { latitude: feature.bbox[3], longitude: feature.bbox[2] },
+            },
+          }
+        : {}),
     };
   }
 
@@ -392,5 +432,100 @@ export class GeoapifyAdapter implements GeocodingProvider, PlacesProvider, Routi
     }
 
     return buildHaversineFallbackRoute(origin, destination, "GEOAPIFY");
+  }
+
+  async nearbySearch(params: NearbySearchParams): Promise<NearbyPlaceResult[]> {
+    assertNigerianCoordinates(
+      { latitude: params.latitude, longitude: params.longitude },
+      "nearby search"
+    );
+
+    if (this.isMock) {
+      return buildMockNearbyResults(params, "GEOAPIFY");
+    }
+
+    const radiusMeters = params.radiusMeters ?? 3000;
+    const limit = params.limit ?? 10;
+    const categories = params.category
+      ? GEOAPIFY_CATEGORY_MAP[params.category]
+      : DEFAULT_GEOAPIFY_CATEGORIES;
+
+    const url = new URL("https://api.geoapify.com/v2/places");
+    url.searchParams.set("categories", categories);
+    url.searchParams.set("filter", `circle:${params.longitude},${params.latitude},${radiusMeters}`);
+    url.searchParams.set("bias", `proximity:${params.longitude},${params.latitude}`);
+    if (params.keyword?.trim()) {
+      url.searchParams.set("name", params.keyword.trim());
+    }
+    url.searchParams.set("limit", String(limit));
+    url.searchParams.set("apiKey", this.apiKey);
+
+    const data = await fetchProviderJson<{ features?: GeoapifyFeature[] }>(url.toString(), {
+      method: "GET",
+      providerLabel: "Geoapify Nearby Places",
+    });
+
+    const results: NearbyPlaceResult[] = [];
+    for (const feature of data.features ?? []) {
+      const props = feature.properties;
+      const coords = extractFeatureCoords(feature);
+      if (!props?.place_id || !coords) continue;
+      if (props.country_code && props.country_code.toLowerCase() !== "ng") continue;
+
+      const distanceMeters =
+        typeof props.distance === "number" && Number.isFinite(props.distance)
+          ? Math.round(props.distance)
+          : Math.round(
+              calculateHaversineDistanceKm(
+                params.latitude,
+                params.longitude,
+                coords.latitude,
+                coords.longitude
+              ) * 1000
+            );
+
+      if (distanceMeters > radiusMeters) continue;
+
+      const displayName =
+        props.name ?? props.address_line1 ?? props.street ?? props.formatted ?? "Unnamed Place";
+      const formattedAddress =
+        props.formatted ??
+        [props.address_line1, props.address_line2, props.city, props.state, "Nigeria"]
+          .filter(Boolean)
+          .join(", ");
+
+      results.push({
+        placeId: props.place_id,
+        placeProvider: "GEOAPIFY",
+        name: displayName,
+        formattedAddress,
+        latitude: coords.latitude,
+        longitude: coords.longitude,
+        category: params.category ?? props.categories?.[0] ?? null,
+        distanceMeters,
+        countryCode: "NG",
+        structuredAddress: {
+          street: props.street ?? null,
+          city: props.city ?? null,
+          state: props.state ?? null,
+          postalCode: props.postcode ?? null,
+          countryCode: "NG",
+        },
+      });
+    }
+
+    return results.slice(0, limit);
+  }
+
+  getCapabilities(): ProviderCapabilityMap {
+    const status = this.isMock || Boolean(this.apiKey) ? "SUPPORTED" : "NOT_CONFIGURED";
+    return {
+      autocomplete: status,
+      placeDetails: status,
+      geocode: status,
+      reverseGeocode: status,
+      nearbySearch: status,
+      routing: status,
+    };
   }
 }

@@ -1,8 +1,10 @@
-import React, { useEffect, useMemo, useRef } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Image,
   Linking,
   Platform,
+  Pressable,
   Text,
   TouchableOpacity,
   UIManager,
@@ -294,6 +296,180 @@ function MapLibreNativeRenderer({
   );
 }
 
+const TILE_SIZE = 256;
+
+function latLngToWorldPixel(lat: number, lng: number, zoom: number): { x: number; y: number } {
+  const n = 2 ** zoom;
+  const clampedLat = Math.max(-85.05112878, Math.min(85.05112878, lat));
+  const latRad = (clampedLat * Math.PI) / 180;
+  const x = ((lng + 180) / 360) * n * TILE_SIZE;
+  const y =
+    ((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n * TILE_SIZE;
+  return { x, y };
+}
+
+function worldPixelToLatLng(px: number, py: number, zoom: number): GeoCoordinates {
+  const n = 2 ** zoom;
+  const longitude = (px / (n * TILE_SIZE)) * 360 - 180;
+  const mercN = Math.PI - (2 * Math.PI * py) / (n * TILE_SIZE);
+  const latitude = (180 / Math.PI) * Math.atan(0.5 * (Math.exp(mercN) - Math.exp(-mercN)));
+  return {
+    latitude: Number(latitude.toFixed(6)),
+    longitude: Number(longitude.toFixed(6)),
+  };
+}
+
+function RasterTileMapRenderer({
+  config,
+  center,
+  zoom: initialZoom = 15,
+  markers = [],
+  selectedCoordinate,
+  onSelectCoordinates,
+  interactive = true,
+  height = 200,
+}: ChoviaMapViewProps & { config: MapClientConfig }) {
+  const [zoom, setZoom] = useState(Math.min(18, Math.max(10, initialZoom)));
+  const [layout, setLayout] = useState({ width: 320, height });
+
+  const tileTemplate = config.tileUrlTemplate;
+  if (!tileTemplate) {
+    return null;
+  }
+
+  const centerPx = latLngToWorldPixel(center.latitude, center.longitude, zoom);
+  const centerTileX = Math.floor(centerPx.x / TILE_SIZE);
+  const centerTileY = Math.floor(centerPx.y / TILE_SIZE);
+  const maxTile = 2 ** zoom;
+
+  const tiles: Array<{ key: string; url: string; left: number; top: number }> = [];
+  for (let dx = -1; dx <= 1; dx++) {
+    for (let dy = -1; dy <= 1; dy++) {
+      const tx = ((centerTileX + dx) % maxTile + maxTile) % maxTile;
+      const ty = centerTileY + dy;
+      if (ty < 0 || ty >= maxTile) continue;
+      const url = tileTemplate
+        .replace("{z}", String(zoom))
+        .replace("{x}", String(tx))
+        .replace("{y}", String(ty));
+      tiles.push({
+        key: `${zoom}-${tx}-${ty}`,
+        url,
+        left: layout.width / 2 + (centerTileX + dx) * TILE_SIZE - centerPx.x,
+        top: layout.height / 2 + ty * TILE_SIZE - centerPx.y,
+      });
+    }
+  }
+
+  const renderPinAt = (
+    id: string,
+    lat: number,
+    lng: number,
+    color: string,
+    size: number
+  ) => {
+    const pt = latLngToWorldPixel(lat, lng, zoom);
+    const left = layout.width / 2 + (pt.x - centerPx.x) - size / 2;
+    const top = layout.height / 2 + (pt.y - centerPx.y) - size / 2;
+    if (left < -size || top < -size || left > layout.width + size || top > layout.height + size) {
+      return null;
+    }
+    return (
+      <View
+        key={id}
+        pointerEvents="none"
+        style={{
+          position: "absolute",
+          left,
+          top,
+          width: size,
+          height: size,
+          backgroundColor: color,
+        }}
+        className="items-center justify-center rounded-full border-2 border-white shadow-sm"
+      >
+        <PinIcon size={Math.round(size * 0.5)} color={COLORS.white} />
+      </View>
+    );
+  };
+
+  return (
+    <Pressable
+      onLayout={(e) => {
+        const { width, height: h } = e.nativeEvent.layout;
+        if (width > 0 && h > 0) setLayout({ width, height: h });
+      }}
+      onPress={(e) => {
+        if (!interactive || !onSelectCoordinates) return;
+        const { locationX, locationY } = e.nativeEvent;
+        const targetPx = centerPx.x + (locationX - layout.width / 2);
+        const targetPy = centerPx.y + (locationY - layout.height / 2);
+        onSelectCoordinates(worldPixelToLatLng(targetPx, targetPy, zoom));
+      }}
+      style={{ width: "100%", height }}
+      className="relative overflow-hidden bg-[#E6ECE8]"
+    >
+      {tiles.map((tile) => (
+        <Image
+          key={tile.key}
+          source={{ uri: tile.url }}
+          style={{
+            position: "absolute",
+            left: tile.left,
+            top: tile.top,
+            width: TILE_SIZE,
+            height: TILE_SIZE,
+          }}
+          resizeMode="cover"
+        />
+      ))}
+
+      {markers.map((m) =>
+        renderPinAt(m.id, m.latitude, m.longitude, MARKER_PIN_COLORS[m.kind ?? "pin"], 26)
+      )}
+
+      {selectedCoordinate &&
+        renderPinAt(
+          "selected-coordinate",
+          selectedCoordinate.latitude,
+          selectedCoordinate.longitude,
+          COLORS.primary,
+          28
+        )}
+
+      {markers.length === 0 &&
+        !selectedCoordinate &&
+        renderPinAt("center-pin", center.latitude, center.longitude, COLORS.primary, 28)}
+
+      {interactive && (
+        <View className="absolute right-2 top-2 gap-1">
+          <TouchableOpacity
+            onPress={() => setZoom((z) => Math.min(18, z + 1))}
+            className="h-7 w-7 items-center justify-center rounded-md border border-chovia-border bg-white/95"
+          >
+            <Text className="font-manrope-bold text-[14px] text-chovia-deep">+</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => setZoom((z) => Math.max(10, z - 1))}
+            className="h-7 w-7 items-center justify-center rounded-md border border-chovia-border bg-white/95"
+          >
+            <Text className="font-manrope-bold text-[14px] text-chovia-deep">−</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
+      <View
+        pointerEvents="none"
+        className="absolute bottom-1.5 left-2 rounded bg-white/85 px-1.5 py-0.5"
+      >
+        <Text className="font-manrope text-[9px] text-chovia-muted">
+          {config.attribution}
+        </Text>
+      </View>
+    </Pressable>
+  );
+}
+
 export function ChoviaMapView(props: ChoviaMapViewProps) {
   const {
     config,
@@ -331,6 +507,8 @@ export function ChoviaMapView(props: ChoviaMapViewProps) {
           <GoogleNativeRenderer {...props} />
         ) : canRenderMapLibreNative && config ? (
           <MapLibreNativeRenderer {...props} config={config} />
+        ) : config?.tileUrlTemplate ? (
+          <RasterTileMapRenderer {...props} config={config} />
         ) : (
           <View className="h-full w-full items-center justify-center bg-[#EDF2EF] px-4">
             <View className="mb-1.5 h-8 w-8 items-center justify-center rounded-full border-2 border-white bg-chovia-green">
@@ -340,9 +518,9 @@ export function ChoviaMapView(props: ChoviaMapViewProps) {
               {center.latitude.toFixed(5)}, {center.longitude.toFixed(5)}
             </Text>
             <Text className="mt-0.5 text-center font-manrope text-[11px] text-chovia-muted">
-              {Platform.OS === "web"
-                ? `Web preview (${config?.stack ?? "GOOGLE"})`
-                : `Native map requires an Expo dev build (${config?.stack ?? "GOOGLE"})`}
+              {config
+                ? `Configure public map tiles for ${config.stack} to preview the map.`
+                : "Loading map configuration..."}
             </Text>
             {markers.length > 0 && (
               <Text className="mt-1 font-manrope text-[11px] text-chovia-subtle">

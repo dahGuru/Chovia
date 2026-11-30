@@ -54,6 +54,7 @@ export const orderItemResponseSchema = z
   .object({
     id: z.string().uuid(),
     itemName: z.string(),
+    imageUrl: z.string().nullable().optional(),
     unitPriceMinor: z.number().int(),
     unitPriceFormatted: z.string(),
     quantity: z.number().int(),

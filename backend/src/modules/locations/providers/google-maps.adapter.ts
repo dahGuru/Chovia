@@ -6,19 +6,62 @@ import {
   assertNigeriaCountryCode,
   assertNigerianCoordinates,
   buildHaversineFallbackRoute,
+  buildMockNearbyResults,
   validateCoordinates,
 } from "../nigeria-bounds.js";
 import { fetchProviderJson } from "./http-client.js";
 import type {
+  CapabilityAwareProvider,
   GeoCoordinates,
   GeocodeResult,
   GeocodingProvider,
+  NearbyPlaceCategory,
+  NearbyPlaceResult,
+  NearbySearchParams,
+  NearbySearchProvider,
   PlaceAutocompletePrediction,
   PlaceDetailsResult,
   PlacesProvider,
+  ProviderCapabilityMap,
   RouteCalculationResult,
   RoutingProvider,
 } from "./mapping-provider.interface.js";
+
+const GOOGLE_NEARBY_TYPE_MAP: Record<NearbyPlaceCategory, string[]> = {
+  restaurant: ["restaurant"],
+  supermarket: ["supermarket", "grocery_store"],
+  pharmacy: ["pharmacy"],
+  hospital: ["hospital"],
+  fuel: ["gas_station"],
+  shopping_mall: ["shopping_mall"],
+  landmark: ["tourist_attraction"],
+};
+
+const DEFAULT_GOOGLE_NEARBY_TYPES = [
+  "restaurant",
+  "supermarket",
+  "pharmacy",
+  "hospital",
+  "shopping_mall",
+  "tourist_attraction",
+];
+
+function extractStructuredAddressFromPlacesV1(
+  components?: Array<{ longText?: string; shortText?: string; types?: string[] }>
+) {
+  const find = (type: string) => components?.find((c) => c.types?.includes(type));
+  const streetNumber = find("street_number")?.longText;
+  const route = find("route")?.longText;
+  const street = [streetNumber, route].filter(Boolean).join(" ") || null;
+  const city =
+    find("locality")?.longText ??
+    find("administrative_area_level_2")?.longText ??
+    find("sublocality")?.longText ??
+    null;
+  const state = find("administrative_area_level_1")?.longText ?? null;
+  const postalCode = find("postal_code")?.longText ?? null;
+  return { street, city, state, postalCode, countryCode: "NG" };
+}
 
 function extractCountryCodeFromLegacyComponents(
   components?: Array<{ short_name?: string; types?: string[] }>
@@ -66,7 +109,14 @@ function decodeEncodedPolyline(encoded: string): Array<[number, number]> {
   return coords;
 }
 
-export class GoogleMapsAdapter implements GeocodingProvider, PlacesProvider, RoutingProvider {
+export class GoogleMapsAdapter
+  implements
+    GeocodingProvider,
+    PlacesProvider,
+    NearbySearchProvider,
+    RoutingProvider,
+    CapabilityAwareProvider
+{
   readonly provider = "GOOGLE" as const;
   private readonly apiKey: string;
   private readonly isMock: boolean;
@@ -197,14 +247,19 @@ export class GoogleMapsAdapter implements GeocodingProvider, PlacesProvider, Rou
 
     const data = await fetchProviderJson<{
       id?: string;
+      displayName?: { text?: string };
       formattedAddress?: string;
       location?: { latitude?: number; longitude?: number };
-      addressComponents?: Array<{ shortText?: string; types?: string[] }>;
+      addressComponents?: Array<{ longText?: string; shortText?: string; types?: string[] }>;
+      viewport?: {
+        low?: { latitude?: number; longitude?: number };
+        high?: { latitude?: number; longitude?: number };
+      };
     }>(url.toString(), {
       method: "GET",
       headers: {
         "X-Goog-Api-Key": this.apiKey,
-        "X-Goog-FieldMask": "id,formattedAddress,location,addressComponents",
+        "X-Goog-FieldMask": "id,displayName,formattedAddress,location,addressComponents,viewport",
       },
       providerLabel: "Google Place Details",
     });
@@ -224,13 +279,31 @@ export class GoogleMapsAdapter implements GeocodingProvider, PlacesProvider, Rou
       "selected place"
     );
 
+    const low = data.viewport?.low;
+    const high = data.viewport?.high;
+    const hasViewport =
+      typeof low?.latitude === "number" &&
+      typeof low?.longitude === "number" &&
+      typeof high?.latitude === "number" &&
+      typeof high?.longitude === "number";
+
     return {
       placeId: data.id ?? cleanId,
       placeProvider: "GOOGLE",
+      ...(data.displayName?.text ? { name: data.displayName.text } : {}),
       formattedAddress: data.formattedAddress,
       latitude: data.location.latitude,
       longitude: data.location.longitude,
       countryCode: "NG",
+      structuredAddress: extractStructuredAddressFromPlacesV1(data.addressComponents),
+      ...(hasViewport
+        ? {
+            viewport: {
+              southwest: { latitude: low.latitude!, longitude: low.longitude! },
+              northeast: { latitude: high.latitude!, longitude: high.longitude! },
+            },
+          }
+        : {}),
     };
   }
 
@@ -457,5 +530,104 @@ export class GoogleMapsAdapter implements GeocodingProvider, PlacesProvider, Rou
     }
 
     return buildHaversineFallbackRoute(origin, destination, "GOOGLE");
+  }
+
+  async nearbySearch(params: NearbySearchParams): Promise<NearbyPlaceResult[]> {
+    assertNigerianCoordinates(
+      { latitude: params.latitude, longitude: params.longitude },
+      "nearby search"
+    );
+
+    if (this.isMock) {
+      return buildMockNearbyResults(params, "GOOGLE");
+    }
+
+    const radiusMeters = Math.min(params.radiusMeters ?? 3000, 50_000);
+    const limit = Math.min(params.limit ?? 10, 20);
+    const includedTypes = params.category
+      ? GOOGLE_NEARBY_TYPE_MAP[params.category]
+      : DEFAULT_GOOGLE_NEARBY_TYPES;
+
+    const data = await fetchProviderJson<{
+      places?: Array<{
+        id?: string;
+        displayName?: { text?: string };
+        formattedAddress?: string;
+        location?: { latitude?: number; longitude?: number };
+        primaryType?: string;
+        types?: string[];
+      }>;
+    }>("https://places.googleapis.com/v1/places:searchNearby", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Goog-Api-Key": this.apiKey,
+        "X-Goog-FieldMask":
+          "places.id,places.displayName,places.formattedAddress,places.location,places.primaryType,places.types",
+      },
+      body: JSON.stringify({
+        includedTypes,
+        maxResultCount: limit,
+        rankPreference: "DISTANCE",
+        locationRestriction: {
+          circle: {
+            center: {
+              latitude: params.latitude,
+              longitude: params.longitude,
+            },
+            radius: radiusMeters,
+          },
+        },
+      }),
+      providerLabel: "Google Nearby Search",
+    });
+
+    const keyword = params.keyword?.trim().toLowerCase();
+    const results: NearbyPlaceResult[] = [];
+    for (const place of data.places ?? []) {
+      const lat = place.location?.latitude;
+      const lng = place.location?.longitude;
+      if (!place.id || typeof lat !== "number" || typeof lng !== "number") continue;
+
+      const name = place.displayName?.text ?? place.formattedAddress ?? "Unnamed Place";
+      const formattedAddress = place.formattedAddress ?? `${lat.toFixed(5)}, ${lng.toFixed(5)}, Nigeria`;
+      if (
+        keyword &&
+        !name.toLowerCase().includes(keyword) &&
+        !formattedAddress.toLowerCase().includes(keyword)
+      ) {
+        continue;
+      }
+
+      const distanceMeters = Math.round(
+        calculateHaversineDistanceKm(params.latitude, params.longitude, lat, lng) * 1000
+      );
+
+      results.push({
+        placeId: place.id,
+        placeProvider: "GOOGLE",
+        name,
+        formattedAddress,
+        latitude: lat,
+        longitude: lng,
+        category: params.category ?? place.primaryType ?? place.types?.[0] ?? null,
+        distanceMeters,
+        countryCode: "NG",
+      });
+    }
+
+    return results.slice(0, limit);
+  }
+
+  getCapabilities(): ProviderCapabilityMap {
+    const status = this.isMock || Boolean(this.apiKey) ? "SUPPORTED" : "NOT_CONFIGURED";
+    return {
+      autocomplete: status,
+      placeDetails: status,
+      geocode: status,
+      reverseGeocode: status,
+      nearbySearch: status,
+      routing: status,
+    };
   }
 }
