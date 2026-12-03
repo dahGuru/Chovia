@@ -45,10 +45,14 @@ await new Promise<void>((resolve, reject) => {
 console.log(`[CHOVIA WORKER] Active workers ready: ${workers.length}`);
 
 const heartbeatTimer = setInterval(() => {
-  void publishWorkerHeartbeat().catch((error) => {
-    workerReady = false;
-    sentryService.captureException(error, { worker: "heartbeat" });
-  });
+  void publishWorkerHeartbeat()
+    .then(() => {
+      workerReady = true;
+    })
+    .catch((error) => {
+      workerReady = false;
+      sentryService.captureException(error, { worker: "heartbeat" });
+    });
 }, 10_000);
 heartbeatTimer.unref();
 
