@@ -15,7 +15,7 @@ COPY apps/web/restaurant/package.json ./apps/web/restaurant/package.json
 COPY apps/web/marketing/package.json ./apps/web/marketing/package.json
 COPY apps/mobile/customer/package.json ./apps/mobile/customer/package.json
 COPY apps/mobile/rider/package.json ./apps/mobile/rider/package.json
-RUN pnpm install --frozen-lockfile --filter @chovia/backend...
+RUN pnpm install --frozen-lockfile --filter chovia --filter @chovia/backend...
 
 FROM deps AS build
 COPY turbo.json prisma7.config.ts ./
