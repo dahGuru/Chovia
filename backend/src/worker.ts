@@ -1,3 +1,4 @@
+import { createServer } from "node:http";
 import { initRedis, disconnectRedis } from "./cache/redis.js";
 import { disconnectDatabase } from "./database/prisma.js";
 import { startWorkers, stopWorkers } from "./jobs/index.js";
@@ -20,22 +21,40 @@ if (workers.length !== 4 && (process.env.NODE_ENV === "staging" || process.env.N
 await Promise.all(workers.map((worker) => worker.waitUntilReady()));
 await publishWorkerHeartbeat();
 
+let workerReady = true;
+const healthServer = createServer((request, response) => {
+  if (request.url !== "/health/ready") {
+    response.writeHead(404).end();
+    return;
+  }
+  response.writeHead(workerReady ? 200 : 503, { "content-type": "application/json" });
+  response.end(JSON.stringify({
+    status: workerReady ? "ready" : "unready",
+    workers: workers.length,
+    uptime: process.uptime(),
+  }));
+});
+await new Promise<void>((resolve, reject) => {
+  healthServer.once("error", reject);
+  healthServer.listen(4001, "127.0.0.1", () => {
+    healthServer.removeListener("error", reject);
+    resolve();
+  });
+});
+
 console.log(`[CHOVIA WORKER] Active workers ready: ${workers.length}`);
 
 const heartbeatTimer = setInterval(() => {
   void publishWorkerHeartbeat().catch((error) => {
+    workerReady = false;
     sentryService.captureException(error, { worker: "heartbeat" });
   });
 }, 10_000);
 heartbeatTimer.unref();
 
-// Start continuous outbox dispatch loop (polls pending outbox events every 10s)
 outboxDispatcher.start(10000);
-
-// Start continuous Expo push notification receipt poller loop (polls every 60s)
 expoPushService.startReceiptPoller(60000);
 
-// Sweep expired non-withdrawable bonus grants every 5 minutes (idempotent)
 const bonusExpiryTimer = setInterval(() => {
   void bonusesService.expireDueBonuses().catch((err) => {
     sentryService.captureException(err, { worker: "bonusExpirySweep" });
@@ -47,10 +66,14 @@ let shuttingDown = false;
 async function shutdown(signal: string) {
   if (shuttingDown) return;
   shuttingDown = true;
+  workerReady = false;
   console.log(`[CHOVIA WORKER] Received ${signal}. Shutting down workers...`);
   clearInterval(heartbeatTimer);
   clearInterval(bonusExpiryTimer);
   try {
+    await new Promise<void>((resolve, reject) => {
+      healthServer.close((error) => (error ? reject(error) : resolve()));
+    });
     await clearWorkerHeartbeat();
     await expoPushService.stopReceiptPoller();
     await outboxDispatcher.stop();
