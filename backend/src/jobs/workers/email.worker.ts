@@ -16,7 +16,7 @@ export function createEmailWorker(): Worker | null {
 
   const worker = new Worker(QUEUE_NAMES.EMAIL, processEmailJob, {
     connection: getWorkerConnection(),
-    concurrency: 5,
+    concurrency: env.WORKER_EMAIL_CONCURRENCY,
   });
 
   worker.on("failed", (job, error) => {
