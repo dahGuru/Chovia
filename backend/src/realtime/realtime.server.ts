@@ -140,6 +140,12 @@ export async function initializeRealtime(
     adapterPublisher = redis.duplicate();
     adapterSubscriber = redis.duplicate();
     outboxSubscriber = redis.duplicate();
+    const onRedisError = (label: string) => (err: Error) => {
+      fastify.log.warn({ err, client: label }, "Socket.IO Redis client error");
+    };
+    adapterPublisher.on("error", onRedisError("adapterPublisher"));
+    adapterSubscriber.on("error", onRedisError("adapterSubscriber"));
+    outboxSubscriber.on("error", onRedisError("outboxSubscriber"));
     try {
       await Promise.all([
         adapterPublisher.connect(),

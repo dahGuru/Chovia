@@ -4,27 +4,29 @@ on:
   workflow_dispatch:
     inputs:
       image_tag:
-        description: "Image tag to build and deploy (defaults to git SHA)"
+        description: "Immutable image tag to build and deploy (defaults to sha-<12-char-commit>)"
         required: false
         type: string
       rollback_tag:
-        description: "Previous known-good image tag to restore if health check fails"
+        description: "Optional previous immutable sha-... image tag to restore if health check fails"
         required: false
         type: string
 
 permissions:
   contents: read
-  packages: write
 
 concurrency:
   group: deploy-staging
   cancel-in-progress: false
 
 jobs:
-  build-and-push:
-    name: Build & Push ARM64 Images to GHCR
+  build-backend-images:
+    name: Build & Push Backend ARM64 Images to GHCR
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
     outputs:
       tag: ${{ steps.meta.outputs.tag }}
     steps:
@@ -33,7 +35,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Resolve image tag
+      - name: Resolve and validate immutable image tag
         id: meta
         shell: bash
         run: |
@@ -41,25 +43,29 @@ jobs:
           if [ -z "$TAG" ]; then
             TAG="sha-${GITHUB_SHA::12}"
           fi
+          if [ "$TAG" = "latest" ] || [ "$TAG" = "staging-latest" ]; then
+            echo "ERROR: Mutable tag '$TAG' is forbidden for staging releases." >&2
+            exit 1
+          fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
       - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
+        uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
         with:
           platforms: arm64
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
       - name: Log in to GHCR
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and push backend ARM64 image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           file: infra/docker/backend.Dockerfile
@@ -68,12 +74,11 @@ jobs:
           push: true
           tags: |
             ghcr.io/${{ github.repository_owner }}/chovia-backend:${{ steps.meta.outputs.tag }}
-            ghcr.io/${{ github.repository_owner }}/chovia-backend:staging-latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
       - name: Build and push migrator ARM64 image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           file: infra/docker/backend.Dockerfile
@@ -82,28 +87,77 @@ jobs:
           push: true
           tags: |
             ghcr.io/${{ github.repository_owner }}/chovia-backend-migrator:${{ steps.meta.outputs.tag }}
-            ghcr.io/${{ github.repository_owner }}/chovia-backend-migrator:staging-latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: Build and push web ARM64 images
-        uses: docker/build-push-action@v6
-        strategy:
-          fail-fast: false
-          matrix:
-            include:
-              - image: chovia-web-marketing
-                app_pkg: "@chovia/web-marketing"
-                app_dir: apps/web/marketing
-                app_port: "3000"
-              - image: chovia-web-restaurant
-                app_pkg: "@chovia/web-restaurant"
-                app_dir: apps/web/restaurant
-                app_port: "3001"
-              - image: chovia-web-admin
-                app_pkg: "@chovia/web-admin"
-                app_dir: apps/web/admin
-                app_port: "3002"
+  build-web-images:
+    name: Build & Push Web ARM64 Images (${{ matrix.image }})
+    needs: build-backend-images
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: chovia-web-marketing
+            app_pkg: "@chovia/web-marketing"
+            app_dir: apps/web/marketing
+            app_port: "3000"
+            require_api_url: "false"
+          - image: chovia-web-restaurant
+            app_pkg: "@chovia/web-restaurant"
+            app_dir: apps/web/restaurant
+            app_port: "3001"
+            require_api_url: "true"
+          - image: chovia-web-admin
+            app_pkg: "@chovia/web-admin"
+            app_dir: apps/web/admin
+            app_port: "3002"
+            require_api_url: "true"
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Validate public API URL for portal builds
+        shell: bash
+        env:
+          STAGING_PUBLIC_API_URL: ${{ vars.STAGING_PUBLIC_API_URL }}
+          REQUIRE_API_URL: ${{ matrix.require_api_url }}
+        run: |
+          if [ "$REQUIRE_API_URL" = "true" ]; then
+            if [ -z "$STAGING_PUBLIC_API_URL" ]; then
+              echo "ERROR: GitHub staging variable STAGING_PUBLIC_API_URL is required for ${{ matrix.app_pkg }}." >&2
+              exit 1
+            fi
+            if echo "$STAGING_PUBLIC_API_URL" | grep -Eq 'localhost|127\.0\.0\.1|\[::1\]'; then
+              echo "ERROR: STAGING_PUBLIC_API_URL must not point to localhost/loopback." >&2
+              exit 1
+            fi
+          fi
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+        with:
+          platforms: arm64
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push ${{ matrix.image }} ARM64 image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           file: infra/docker/web.Dockerfile
@@ -113,21 +167,24 @@ jobs:
             APP_PKG=${{ matrix.app_pkg }}
             APP_DIR=${{ matrix.app_dir }}
             APP_PORT=${{ matrix.app_port }}
+            BUILD_ENV=staging
+            NEXT_PUBLIC_API_URL=${{ matrix.require_api_url == 'true' && vars.STAGING_PUBLIC_API_URL || '' }}
           tags: |
-            ghcr.io/${{ github.repository_owner }}/${{ matrix.image }}:${{ steps.meta.outputs.tag }}
-            ghcr.io/${{ github.repository_owner }}/${{ matrix.image }}:staging-latest
+            ghcr.io/${{ github.repository_owner }}/${{ matrix.image }}:${{ needs.build-backend-images.outputs.tag }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
   deploy-staging:
     name: Deploy to OCI Staging VM
-    needs: build-and-push
+    needs: [build-backend-images, build-web-images]
     runs-on: ubuntu-latest
     environment: staging
     timeout-minutes: 15
+    permissions:
+      contents: read
     steps:
-      - name: Deploy with health-check and rollback safeguard
-        uses: appleboy/ssh-action@v1.2.0
+      - name: Deploy with explicit env-file, health-check, and immutable rollback
+        uses: appleboy/ssh-action@7eaf76671a0d7eec5d98ee897acda4f968735a17 # v1.2.0
         with:
           host: ${{ secrets.OCI_STAGING_HOST }}
           username: ${{ secrets.OCI_STAGING_USER }}
@@ -136,21 +193,56 @@ jobs:
           script: |
             set -euo pipefail
             cd /opt/chovia
+            ENV_FILE="/opt/chovia/.env.staging"
+            COMPOSE_FILE="infra/compose/docker-compose.yml"
+            DEPLOY_RECORD="/opt/chovia/.deployed_image_tag"
+
+            if [ ! -f "$ENV_FILE" ]; then
+              echo "ERROR: Missing $ENV_FILE on staging host." >&2
+              exit 1
+            fi
+
             echo "${{ secrets.GHCR_READ_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
             export GHCR_OWNER="${{ github.repository_owner }}"
-            export IMAGE_TAG="${{ needs.build-and-push.outputs.tag }}"
-            export ROLLBACK_TAG="${{ github.event.inputs.rollback_tag || 'staging-latest' }}"
-            docker compose -f infra/compose/docker-compose.yml --profile migrate pull chovia-api-1 chovia-api-2 chovia-worker chovia-migrator chovia-web-marketing chovia-web-restaurant chovia-web-admin
-            docker compose -f infra/compose/docker-compose.yml --profile migrate run --rm chovia-migrator
-            docker compose -f infra/compose/docker-compose.yml up -d --remove-orphans
+            export IMAGE_TAG="${{ needs.build-backend-images.outputs.tag }}"
+
+            PREVIOUS_TAG=""
+            if [ -f "$DEPLOY_RECORD" ]; then
+              PREVIOUS_TAG="$(tr -d '[:space:]' < "$DEPLOY_RECORD")"
+            else
+              CURRENT_IMAGE="$(docker inspect --format '{{.Config.Image}}' "$(docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" ps -q chovia-api-1 2>/dev/null || true)" 2>/dev/null || true)"
+              if [ -n "$CURRENT_IMAGE" ] && [[ "$CURRENT_IMAGE" == *:* ]]; then
+                PREVIOUS_TAG="${CURRENT_IMAGE##*:}"
+              fi
+            fi
+
+            ROLLBACK_TAG="${{ github.event.inputs.rollback_tag }}"
+            if [ -z "$ROLLBACK_TAG" ]; then
+              ROLLBACK_TAG="$PREVIOUS_TAG"
+            fi
+            if [ "$ROLLBACK_TAG" = "latest" ] || [ "$ROLLBACK_TAG" = "staging-latest" ] || [ "$ROLLBACK_TAG" = "$IMAGE_TAG" ]; then
+              ROLLBACK_TAG=""
+            fi
+
+            docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" pull \
+              chovia-api-1 chovia-api-2 chovia-worker \
+              chovia-web-marketing chovia-web-restaurant chovia-web-admin
+            docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" up -d --remove-orphans
+
             for i in $(seq 1 20); do
               if curl -fsS http://127.0.0.1:8080/health/ready >/dev/null; then
-                echo "Staging health check passed."
+                echo "$IMAGE_TAG" > "$DEPLOY_RECORD"
+                echo "Staging health check passed for immutable tag $IMAGE_TAG."
                 exit 0
               fi
               sleep 3
             done
-            echo "Health check failed; rolling back to $ROLLBACK_TAG"
-            export IMAGE_TAG="$ROLLBACK_TAG"
-            docker compose -f infra/compose/docker-compose.yml up -d --remove-orphans
+
+            if [ -n "$ROLLBACK_TAG" ]; then
+              echo "Health check failed; rolling back to immutable tag $ROLLBACK_TAG" >&2
+              export IMAGE_TAG="$ROLLBACK_TAG"
+              docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" up -d --remove-orphans
+            else
+              echo "Health check failed and no prior immutable rollback tag was available." >&2
+            fi
             exit 1

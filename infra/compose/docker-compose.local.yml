@@ -1,7 +1,9 @@
 # Local disposable PostGIS override for integration testing only (never use in staging/production).
-# Usage: docker compose -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.local.yml up -d
+# Usage:
+#   docker compose --env-file backend/.env.example -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.local.yml up -d
 services:
   postgres:
+    container_name: chovia-local-postgres
     image: postgis/postgis:18-3.6-alpine
     restart: unless-stopped
     environment:
@@ -19,6 +21,12 @@ services:
       retries: 5
 
   chovia-api-1:
+    environment:
+      NODE_ENV: development
+      MOCK_INTEGRATIONS: "true"
+      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-chovia}?schema=public
+      REDIS_URL: redis://redis:6379
+      REDIS_DEPLOYMENT_TOPOLOGY: internal_private_network
     depends_on:
       postgres:
         condition: service_healthy
@@ -26,6 +34,12 @@ services:
         condition: service_healthy
 
   chovia-api-2:
+    environment:
+      NODE_ENV: development
+      MOCK_INTEGRATIONS: "true"
+      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-chovia}?schema=public
+      REDIS_URL: redis://redis:6379
+      REDIS_DEPLOYMENT_TOPOLOGY: internal_private_network
     depends_on:
       postgres:
         condition: service_healthy
@@ -33,6 +47,12 @@ services:
         condition: service_healthy
 
   chovia-worker:
+    environment:
+      NODE_ENV: development
+      MOCK_INTEGRATIONS: "true"
+      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-chovia}?schema=public
+      REDIS_URL: redis://redis:6379
+      REDIS_DEPLOYMENT_TOPOLOGY: internal_private_network
     depends_on:
       postgres:
         condition: service_healthy
@@ -40,9 +60,28 @@ services:
         condition: service_healthy
 
   chovia-migrator:
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-chovia}?schema=public
     depends_on:
       postgres:
         condition: service_healthy
+
+  chovia-web-marketing:
+    build:
+      args:
+        BUILD_ENV: development
+
+  chovia-web-restaurant:
+    build:
+      args:
+        BUILD_ENV: development
+        NEXT_PUBLIC_API_URL: http://localhost:8080/api/v1
+
+  chovia-web-admin:
+    build:
+      args:
+        BUILD_ENV: development
+        NEXT_PUBLIC_API_URL: http://localhost:8080/api/v1
 
 volumes:
   postgres_local_data:

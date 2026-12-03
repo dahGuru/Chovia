@@ -1,0 +1,68 @@
+name: Migrate Staging Database (Neon)
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Immutable sha-... migrator image tag to execute"
+        required: true
+        type: string
+      confirm_migration:
+        description: "Type APPLY_STAGING_MIGRATIONS to confirm hosted staging schema migration"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: migrate-staging
+  cancel-in-progress: false
+
+jobs:
+  migrate-staging:
+    name: Run Staging Prisma Migrations (Protected)
+    runs-on: ubuntu-latest
+    environment: staging-migrations
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Validate migration confirmation and immutable tag
+        shell: bash
+        run: |
+          TAG="${{ github.event.inputs.image_tag }}"
+          CONFIRM="${{ github.event.inputs.confirm_migration }}"
+          if [ "$CONFIRM" != "APPLY_STAGING_MIGRATIONS" ]; then
+            echo "ERROR: Confirmation input must equal APPLY_STAGING_MIGRATIONS." >&2
+            exit 1
+          fi
+          if [ -z "$TAG" ] || [ "$TAG" = "latest" ] || [ "$TAG" = "staging-latest" ]; then
+            echo "ERROR: An immutable image_tag (e.g., sha-...) is required." >&2
+            exit 1
+          fi
+
+      - name: Execute chovia-migrator on OCI Staging VM
+        uses: appleboy/ssh-action@7eaf76671a0d7eec5d98ee897acda4f968735a17 # v1.2.0
+        with:
+          host: ${{ secrets.OCI_STAGING_HOST }}
+          username: ${{ secrets.OCI_STAGING_USER }}
+          key: ${{ secrets.OCI_STAGING_SSH_KEY }}
+          fingerprint: ${{ secrets.OCI_STAGING_SSH_FINGERPRINT }}
+          script: |
+            set -euo pipefail
+            cd /opt/chovia
+            ENV_FILE="/opt/chovia/.env.staging"
+            COMPOSE_FILE="infra/compose/docker-compose.yml"
+
+            if [ ! -f "$ENV_FILE" ]; then
+              echo "ERROR: Missing $ENV_FILE on staging host." >&2
+              exit 1
+            fi
+
+            echo "${{ secrets.GHCR_READ_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+            export GHCR_OWNER="${{ github.repository_owner }}"
+            export IMAGE_TAG="${{ github.event.inputs.image_tag }}"
+
+            docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" --profile migrate pull chovia-migrator
+            docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" --profile migrate run --rm chovia-migrator

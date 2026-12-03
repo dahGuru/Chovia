@@ -103,6 +103,67 @@ describe("Environment Schema Validation (Workstream A5)", () => {
       ...validStagingBase,
       NODE_ENV: "production",
       PAYSTACK_SECRET_KEY: "sk_live_exampleplaceholder123",
+      ADMIN_PORTAL_URL: "https://admin.chovia.example",
+      MARKETING_URL: "https://chovia.example",
+    });
+    expect(parsed.success).toBe(true);
+  });
+
+  it("rejects missing FRONTEND_URL or RESTAURANT_PORTAL_URL in production instead of falling back to localhost", () => {
+    const withoutPortals: Record<string, unknown> = { ...validStagingBase };
+    delete withoutPortals["FRONTEND_URL"];
+    delete withoutPortals["RESTAURANT_PORTAL_URL"];
+    const parsed = environmentSchema.safeParse({
+      ...withoutPortals,
+      NODE_ENV: "production",
+      PAYSTACK_SECRET_KEY: "sk_live_exampleplaceholder123",
+    });
+    expect(parsed.success).toBe(false);
+  });
+
+  it("rejects IPv4/IPv6 loopback, private/internal, and malformed portal URLs in staging and production", () => {
+    const invalidUrls = [
+      "http://127.0.0.1:3001",
+      "https://127.0.0.2:3001",
+      "https://[::1]:3001",
+      "https://[::ffff:127.0.0.1]:3001",
+      "https://foo.localhost",
+      "https://localhost.localdomain",
+      "https://10.0.0.15:3001",
+      "https://192.168.1.25:3001",
+      "https://172.16.0.10:3001",
+      "https://169.254.169.254",
+      "https://chovia-web-restaurant:3001",
+      "https://portal.internal",
+      "not-a-valid-url",
+    ];
+
+    for (const url of invalidUrls) {
+      const stagingRes = environmentSchema.safeParse({
+        ...validStagingBase,
+        RESTAURANT_PORTAL_URL: url,
+      });
+      expect(stagingRes.success, `staging should reject ${url}`).toBe(false);
+
+      const prodRes = environmentSchema.safeParse({
+        ...validStagingBase,
+        NODE_ENV: "production",
+        PAYSTACK_SECRET_KEY: "sk_live_exampleplaceholder123",
+        ADMIN_PORTAL_URL: url,
+      });
+      expect(prodRes.success, `production should reject ${url}`).toBe(false);
+    }
+  });
+
+  it("accepts valid public hostnames containing misleading localhost substrings in path/query or domain label", () => {
+    const parsed = environmentSchema.safeParse({
+      ...validStagingBase,
+      NODE_ENV: "production",
+      PAYSTACK_SECRET_KEY: "sk_live_exampleplaceholder123",
+      FRONTEND_URL: "https://chovia.example/?redirect=localhost",
+      RESTAURANT_PORTAL_URL: "https://not-localhost.chovia.example",
+      ADMIN_PORTAL_URL: "https://admin.chovia.example/localhost-info",
+      MARKETING_URL: "https://www.chovia.example",
     });
     expect(parsed.success).toBe(true);
   });

@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { isIP } from "node:net";
 import { z } from "zod";
 
 const DEFAULT_DEV_JWT_ACCESS = "chovia_dev_jwt_access_secret_must_be_overridden_in_prod_32c";
@@ -8,6 +9,157 @@ const DEFAULT_DEV_KYC_ENCRYPTION_KEY =
   "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
 const HEX_64_REGEX = /^[0-9a-fA-F]{64}$/;
+
+function stripIpv6Brackets(hostname: string): string {
+  return hostname.startsWith("[") && hostname.endsWith("]")
+    ? hostname.slice(1, -1).toLowerCase()
+    : hostname.toLowerCase();
+}
+
+function ipv4FromMappedIpv6(host: string): string | null {
+  const match = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i.exec(host);
+  if (match) {
+    const hi = Number.parseInt(match[1]!, 16);
+    const lo = Number.parseInt(match[2]!, 16);
+    return `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+  }
+  const dotted = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(host);
+  return dotted ? dotted[1]! : null;
+}
+
+function isLoopbackIpv4(ip: string): boolean {
+  const parts = ip.split(".").map((n) => Number.parseInt(n, 10));
+  if (parts.length !== 4 || parts.some((n) => Number.isNaN(n) || n < 0 || n > 255)) return false;
+  return parts[0] === 127 || ip === "0.0.0.0";
+}
+
+function isPrivateOrNonPublicIpv4(ip: string): boolean {
+  const parts = ip.split(".").map((n) => Number.parseInt(n, 10));
+  if (parts.length !== 4 || parts.some((n) => Number.isNaN(n) || n < 0 || n > 255)) return false;
+  const [a, b] = parts as [number, number, number, number];
+  return (
+    a === 0 ||
+    a === 10 ||
+    a === 127 ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168)
+  );
+}
+
+function isLoopbackHostname(rawHostname: string): boolean {
+  const host = stripIpv6Brackets(rawHostname);
+  if (host === "localhost" || host.endsWith(".localhost") || host === "localhost.localdomain") {
+    return true;
+  }
+  if (host === "::1" || host === "0:0:0:0:0:0:0:1" || host === "::") {
+    return true;
+  }
+  const mappedV4 = ipv4FromMappedIpv6(host);
+  if (mappedV4) return isLoopbackIpv4(mappedV4);
+  if (isIP(host) === 4) return isLoopbackIpv4(host);
+  return false;
+}
+
+function isDisallowedPublicPortalHostname(rawHostname: string): boolean {
+  const host = stripIpv6Brackets(rawHostname);
+  if (!host || isLoopbackHostname(host)) return true;
+  if (host.endsWith(".local") || host.endsWith(".internal")) return true;
+
+  const mappedV4 = ipv4FromMappedIpv6(host);
+  if (mappedV4) return isPrivateOrNonPublicIpv4(mappedV4);
+
+  const ipVersion = isIP(host);
+  if (ipVersion === 4) return isPrivateOrNonPublicIpv4(host);
+  if (ipVersion === 6) {
+    // Reject IPv6 ULA (fc00::/7) and link-local (fe80::/10)
+    return /^(fc|fd|fe8|fe9|fea|feb)/i.test(host);
+  }
+
+  // Require at least one dot for public DNS hostnames (rejects single-label Docker service names)
+  return !host.includes(".");
+}
+
+function validateServiceUrlNotLoopback(
+  rawUrl: string,
+  field: "DATABASE_URL" | "REDIS_URL",
+  envName: "production" | "staging",
+  ctx: z.RefinementCtx,
+): URL | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: [field],
+      message: `${envName === "production" ? "Production" : "Staging"} ${field} must be a valid URL.`,
+    });
+    return null;
+  }
+  if (isLoopbackHostname(parsed.hostname)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: [field],
+      message: `${envName === "production" ? "Production" : "Staging"} ${field} must not point to localhost or loopback.`,
+    });
+  }
+  return parsed;
+}
+
+function validatePublicPortalUrl(
+  rawUrl: string,
+  field: "FRONTEND_URL" | "RESTAURANT_PORTAL_URL" | "ADMIN_PORTAL_URL" | "MARKETING_URL",
+  envName: "production" | "staging",
+  ctx: z.RefinementCtx,
+): void {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: [field],
+      message: `${field} must be a valid URL in ${envName}.`,
+    });
+    return;
+  }
+
+  if (parsed.username || parsed.password) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: [field],
+      message: `${field} must not embed credentials in ${envName}.`,
+    });
+  }
+
+  if (envName === "production" && parsed.protocol !== "https:") {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: [field],
+      message: `${field} must use https:// in production.`,
+    });
+  } else if (
+    envName === "staging" &&
+    parsed.protocol !== "https:" &&
+    parsed.protocol !== "http:"
+  ) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: [field],
+      message: `${field} must use http:// or https:// in staging.`,
+    });
+  }
+
+  if (isDisallowedPublicPortalHostname(parsed.hostname)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: [field],
+      message: `${field} must use a public non-loopback, non-private hostname in ${envName}.`,
+    });
+  }
+}
 
 function validateSelectedMapStackEnv(
   data: {
@@ -106,6 +258,8 @@ export const environmentSchema = z
       }),
     FRONTEND_URL: z.string().url().default("http://localhost:3000"),
     RESTAURANT_PORTAL_URL: z.string().url().default("http://localhost:3001"),
+    ADMIN_PORTAL_URL: z.string().url().optional(),
+    MARKETING_URL: z.string().url().optional(),
     DATABASE_URL: z
       .string()
       .min(1)
@@ -208,39 +362,20 @@ export const environmentSchema = z
         });
       }
 
-      if (
-        data.DATABASE_URL.includes("localhost") ||
-        data.DATABASE_URL.includes("127.0.0.1") ||
-        data.DATABASE_URL.includes("::1") ||
-        data.DATABASE_URL.includes("[::1]") ||
-        data.DATABASE_URL === "postgresql://postgres:postgres@localhost:5432/chovia?schema=public"
-      ) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ["DATABASE_URL"],
-          message: "Production DATABASE_URL must not point to localhost or loopback.",
-        });
-      }
+      validateServiceUrlNotLoopback(data.DATABASE_URL, "DATABASE_URL", "production", ctx);
+      const parsedRedis = validateServiceUrlNotLoopback(
+        data.REDIS_URL,
+        "REDIS_URL",
+        "production",
+        ctx,
+      );
 
       if (
-        data.REDIS_URL.includes("localhost") ||
-        data.REDIS_URL.includes("127.0.0.1") ||
-        data.REDIS_URL.includes("::1") ||
-        data.REDIS_URL.includes("[::1]") ||
-        data.REDIS_URL === "redis://localhost:6379"
-      ) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ["REDIS_URL"],
-          message: "Production REDIS_URL must not point to localhost or loopback.",
-        });
-      }
-
-      if (
-        !data.REDIS_URL.startsWith("rediss://") &&
+        parsedRedis &&
+        parsedRedis.protocol !== "rediss:" &&
         !(
           data.REDIS_DEPLOYMENT_TOPOLOGY === "internal_private_network" &&
-          data.REDIS_URL.startsWith("redis://")
+          parsedRedis.protocol === "redis:"
         )
       ) {
         ctx.addIssue({
@@ -251,23 +386,18 @@ export const environmentSchema = z
         });
       }
 
-      for (const [field, urlVal] of [
-        ["FRONTEND_URL", data.FRONTEND_URL],
-        ["RESTAURANT_PORTAL_URL", data.RESTAURANT_PORTAL_URL],
-      ] as const) {
-        if (
-          urlVal.includes("localhost") ||
-          urlVal.includes("127.0.0.1") ||
-          urlVal.includes("::1") ||
-          urlVal.includes("[::1]") ||
-          !urlVal.startsWith("https://")
-        ) {
-          ctx.addIssue({
-            code: z.ZodIssueCode.custom,
-            path: [field],
-            message: `${field} must be a public https:// URL (not localhost/loopback) in production.`,
-          });
-        }
+      validatePublicPortalUrl(data.FRONTEND_URL, "FRONTEND_URL", "production", ctx);
+      validatePublicPortalUrl(
+        data.RESTAURANT_PORTAL_URL,
+        "RESTAURANT_PORTAL_URL",
+        "production",
+        ctx,
+      );
+      if (data.ADMIN_PORTAL_URL) {
+        validatePublicPortalUrl(data.ADMIN_PORTAL_URL, "ADMIN_PORTAL_URL", "production", ctx);
+      }
+      if (data.MARKETING_URL) {
+        validatePublicPortalUrl(data.MARKETING_URL, "MARKETING_URL", "production", ctx);
       }
 
       if (!data.EXPO_ACCESS_TOKEN) {
@@ -389,39 +519,20 @@ export const environmentSchema = z
         });
       }
 
-      if (
-        data.DATABASE_URL.includes("localhost") ||
-        data.DATABASE_URL.includes("127.0.0.1") ||
-        data.DATABASE_URL.includes("::1") ||
-        data.DATABASE_URL.includes("[::1]") ||
-        data.DATABASE_URL === "postgresql://postgres:postgres@localhost:5432/chovia?schema=public"
-      ) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ["DATABASE_URL"],
-          message: "Staging DATABASE_URL must not point to localhost or loopback.",
-        });
-      }
+      validateServiceUrlNotLoopback(data.DATABASE_URL, "DATABASE_URL", "staging", ctx);
+      const parsedRedis = validateServiceUrlNotLoopback(
+        data.REDIS_URL,
+        "REDIS_URL",
+        "staging",
+        ctx,
+      );
 
       if (
-        data.REDIS_URL.includes("localhost") ||
-        data.REDIS_URL.includes("127.0.0.1") ||
-        data.REDIS_URL.includes("::1") ||
-        data.REDIS_URL.includes("[::1]") ||
-        data.REDIS_URL === "redis://localhost:6379"
-      ) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ["REDIS_URL"],
-          message: "Staging REDIS_URL must not point to localhost or loopback.",
-        });
-      }
-
-      if (
-        !data.REDIS_URL.startsWith("rediss://") &&
+        parsedRedis &&
+        parsedRedis.protocol !== "rediss:" &&
         !(
           data.REDIS_DEPLOYMENT_TOPOLOGY === "internal_private_network" &&
-          data.REDIS_URL.startsWith("redis://")
+          parsedRedis.protocol === "redis:"
         )
       ) {
         ctx.addIssue({
@@ -432,22 +543,18 @@ export const environmentSchema = z
         });
       }
 
-      for (const [field, urlVal] of [
-        ["FRONTEND_URL", data.FRONTEND_URL],
-        ["RESTAURANT_PORTAL_URL", data.RESTAURANT_PORTAL_URL],
-      ] as const) {
-        if (
-          urlVal.includes("localhost") ||
-          urlVal.includes("127.0.0.1") ||
-          urlVal.includes("::1") ||
-          urlVal.includes("[::1]")
-        ) {
-          ctx.addIssue({
-            code: z.ZodIssueCode.custom,
-            path: [field],
-            message: `${field} must not point to localhost or loopback in staging.`,
-          });
-        }
+      validatePublicPortalUrl(data.FRONTEND_URL, "FRONTEND_URL", "staging", ctx);
+      validatePublicPortalUrl(
+        data.RESTAURANT_PORTAL_URL,
+        "RESTAURANT_PORTAL_URL",
+        "staging",
+        ctx,
+      );
+      if (data.ADMIN_PORTAL_URL) {
+        validatePublicPortalUrl(data.ADMIN_PORTAL_URL, "ADMIN_PORTAL_URL", "staging", ctx);
+      }
+      if (data.MARKETING_URL) {
+        validatePublicPortalUrl(data.MARKETING_URL, "MARKETING_URL", "staging", ctx);
       }
 
       if (!data.EXPO_ACCESS_TOKEN) {

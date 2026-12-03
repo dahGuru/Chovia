@@ -43,8 +43,10 @@ jobs:
     env:
       NODE_ENV: test
       MOCK_INTEGRATIONS: "true"
+      RUN_DB_CONCURRENCY_TESTS: "true"
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/chovia_ci?schema=public
       REDIS_URL: redis://localhost:6379
+      REALTIME_TEST_REDIS_URL: redis://localhost:6379
       JWT_ACCESS_SECRET: ci-only-access-secret-not-for-deployment
       JWT_REFRESH_SECRET: ci-only-refresh-secret-not-for-deployment
       OTP_HMAC_SECRET: ci-only-otp-secret-not-for-deployment
@@ -66,7 +68,7 @@ jobs:
           fi
 
       - name: Set up pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           version: 12.6.0
           run_install: false
@@ -133,7 +135,10 @@ jobs:
           RESEND_API_KEY: re_ci_placeholder
           SENTRY_DSN: https://ci@o0.ingest.sentry.io/0
           EXPO_ACCESS_TOKEN: ci-expo-token
-        run: docker compose -f infra/compose/docker-compose.yml config --quiet
+          NEXT_PUBLIC_API_URL: https://api.staging.chovia.example/api/v1
+        run: |
+          docker compose -f infra/compose/docker-compose.yml config --quiet
+          docker compose -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.local.yml config --quiet
 
       - name: Validate repository diff
         run: git diff --check

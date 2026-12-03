@@ -21,12 +21,25 @@ RUN pnpm install --frozen-lockfile --filter ${APP_PKG}...
 FROM deps AS build
 ARG APP_PKG=@chovia/web-marketing
 ARG APP_DIR=apps/web/marketing
-ARG NEXT_PUBLIC_API_URL=http://localhost:4000/api/v1
-ENV NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL}
+ARG BUILD_ENV=production
+ARG NEXT_PUBLIC_API_URL=
 COPY turbo.json ./
 COPY packages ./packages
 COPY apps/web ./apps/web
-RUN pnpm turbo run build --filter=${APP_PKG}
+RUN if [ "${APP_PKG}" = "@chovia/web-restaurant" ] || [ "${APP_PKG}" = "@chovia/web-admin" ]; then \
+      if [ "${BUILD_ENV}" != "development" ]; then \
+        if [ -z "${NEXT_PUBLIC_API_URL}" ] || echo "${NEXT_PUBLIC_API_URL}" | grep -Eq 'localhost|127\.0\.0\.1|\[::1\]'; then \
+          echo "ERROR: ${APP_PKG} (${BUILD_ENV}) requires a non-localhost NEXT_PUBLIC_API_URL build arg." >&2; \
+          exit 1; \
+        fi; \
+      else \
+        export NEXT_PUBLIC_API_URL="${NEXT_PUBLIC_API_URL:-http://localhost:4000/api/v1}"; \
+      fi; \
+      export NEXT_PUBLIC_API_URL; \
+    else \
+      unset NEXT_PUBLIC_API_URL; \
+    fi && \
+    pnpm turbo run build --filter=${APP_PKG}
 
 FROM node:24.22.3-alpine AS runtime
 ARG APP_PKG=@chovia/web-marketing

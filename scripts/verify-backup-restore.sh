@@ -5,7 +5,14 @@ set -euo pipefail
 # Validates pg_dump / pg_restore integrity against a LOCAL disposable PostgreSQL/PostGIS instance.
 # NEVER run against production or hosted Neon staging databases.
 
-DISPOSABLE_CONTAINER="${DISPOSABLE_PG_CONTAINER:-chovia-restore-verify-pg}"
+# Required / optional environment variables:
+#   DISPOSABLE_PG_CONTAINER  (default: chovia-local-postgres, or auto-discovered from compose local postgres)
+#   DISPOSABLE_PG_USER       (default: postgres)
+#   DISPOSABLE_PG_PASSWORD   (default: postgres)
+#   DISPOSABLE_SOURCE_DB     (default: chovia)
+#   DISPOSABLE_RESTORE_DB    (default: chovia_restore_test)
+
+DISPOSABLE_CONTAINER="${DISPOSABLE_PG_CONTAINER:-chovia-local-postgres}"
 PG_USER="${DISPOSABLE_PG_USER:-postgres}"
 PG_PASSWORD="${DISPOSABLE_PG_PASSWORD:-postgres}"
 SOURCE_DB="${DISPOSABLE_SOURCE_DB:-chovia}"
@@ -32,9 +39,16 @@ for host_check in "${DATABASE_URL:-}" "${SOURCE_DATABASE_URL:-}"; do
 done
 
 if ! docker ps --format '{{.Names}}' | grep -qx "$DISPOSABLE_CONTAINER"; then
+  COMPOSE_PG_ID="$(docker compose -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.local.yml ps -q postgres 2>/dev/null || true)"
+  if [[ -n "$COMPOSE_PG_ID" ]]; then
+    DISPOSABLE_CONTAINER="$(docker inspect --format '{{.Name}}' "$COMPOSE_PG_ID" | sed 's#^/##')"
+  fi
+fi
+
+if ! docker ps --format '{{.Names}}' | grep -qx "$DISPOSABLE_CONTAINER"; then
   echo "ERROR: Disposable local container '$DISPOSABLE_CONTAINER' is not running." >&2
   echo "Start a disposable local DB first, e.g.:" >&2
-  echo "  docker compose -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.local.yml up -d postgres" >&2
+  echo "  docker compose --env-file backend/.env.example -f infra/compose/docker-compose.yml -f infra/compose/docker-compose.local.yml up -d postgres" >&2
   exit 1
 fi
 

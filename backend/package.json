@@ -12,7 +12,7 @@
     "openapi:generate": "tsx scripts/generate-openapi.ts",
     "bootstrap:admin": "tsx scripts/bootstrap-admin.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "vitest run --passWithNoTests --no-cache",
+    "test": "vitest run --no-cache",
     "clean": "node -e \"const fs=require('fs'); ['dist','.turbo'].forEach(p=>{if(fs.existsSync(p))fs.rmSync(p,{recursive:true,force:true})})\""
   },
   "dependencies": {

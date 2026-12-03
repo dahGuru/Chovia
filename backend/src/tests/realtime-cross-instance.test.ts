@@ -4,6 +4,13 @@ import { Redis } from "ioredis";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { RealtimeEventEnvelope, RealtimeJoinResult } from "../realtime/contracts.js";
 
+/**
+ * NOTE: `socket.io-client` is not installed in `@chovia/backend` (we avoid adding test-only
+ * dependencies unless needed). `MinimalSocketIoClient` speaks the real Engine.IO v4 / Socket.IO v4
+ * WebSocket wire protocol (`0` OPEN, `40` CONNECT + JWT auth, `2`/`3` PING/PONG, `42`/`43`
+ * EVENT/ACK, `44` CONNECT_ERROR) directly against real `socket.io` server instances.
+ */
+
 const REDIS_URL =
   process.env.REALTIME_TEST_REDIS_URL ?? process.env.REDIS_URL ?? "redis://127.0.0.1:6379";
 
@@ -362,5 +369,91 @@ describe.runIf(redisAvailable)("cross-instance Socket.IO delivery via Redis adap
       ok: false,
       code: "FORBIDDEN",
     });
+  });
+
+  it("recovers cross-instance delivery after Redis pubsub disconnect and shuts down gracefully", async () => {
+    const clientA = await MinimalSocketIoClient.connect(instance1.port, customerToken);
+    const clientB = await MinimalSocketIoClient.connect(instance2.port, customerToken);
+    openClients.push(clientA, clientB);
+
+    const room = `order:${ORDER_ID}`;
+    expect(await clientA.joinRoom(room)).toEqual({ ok: true });
+    expect(await clientB.joinRoom(room)).toEqual({ ok: true });
+
+    // Force-disconnect all pubsub connections from the Redis server side
+    const controlRedis = new Redis(REDIS_URL);
+    try {
+      await controlRedis.call("CLIENT", "KILL", "TYPE", "pubsub");
+    } finally {
+      await controlRedis.quit();
+    }
+
+    // Allow ioredis automatic reconnect & Socket.IO adapter/outbox resubscription
+    await new Promise((resolve) => setTimeout(resolve, 600));
+
+    const eventPromiseB = clientB.waitForEvent("order.status.updated", 6000);
+    const occurredAt = new Date("2026-12-03T03:10:00.000Z");
+    await instance1.dispatchRealtimeOutboxEvent({
+      id: "66666666-6666-4666-8666-666666666666",
+      createdAt: occurredAt,
+      payload: {
+        room,
+        event: "order.status.updated",
+        data: { orderId: ORDER_ID, status: "READY_FOR_PICKUP" },
+      },
+    });
+
+    const receivedB = await eventPromiseB;
+    expect(receivedB.data).toEqual({ orderId: ORDER_ID, status: "READY_FOR_PICKUP" });
+  });
+});
+
+describe("Socket.IO Redis startup failure and graceful shutdown", () => {
+  it("fails closed in staging when Redis is unavailable at startup", async () => {
+    vi.resetModules();
+    registerPrismaMock();
+    vi.doMock("../cache/redis.js", () => ({
+      isRedisClientReady: () => false,
+      redis: { duplicate: vi.fn(), publish: vi.fn() },
+    }));
+    vi.doMock("../config/env.js", () => ({
+      env: {
+        NODE_ENV: "staging",
+        CORS_ORIGIN: "https://staging.chovia.example",
+      },
+    }));
+
+    const { initializeRealtime } = await import("../realtime/realtime.server.js");
+    const fastify = Fastify({ logger: false });
+    await fastify.register(fastifyJwt, { secret: TEST_JWT_SECRET });
+
+    await expect(initializeRealtime(fastify.server, fastify)).rejects.toThrow(
+      /Socket\.IO requires Redis readiness in staging and production/,
+    );
+    await fastify.close();
+    vi.resetModules();
+  });
+
+  it("degrades gracefully in test mode without Redis and shuts down cleanly", async () => {
+    vi.resetModules();
+    registerPrismaMock();
+    vi.doMock("../cache/redis.js", () => ({
+      isRedisClientReady: () => false,
+      redis: { duplicate: vi.fn(), publish: vi.fn() },
+    }));
+    vi.doMock("../config/env.js", () => ({
+      env: {
+        NODE_ENV: "test",
+        CORS_ORIGIN: "http://localhost:3000",
+      },
+    }));
+
+    const { initializeRealtime } = await import("../realtime/realtime.server.js");
+    const fastify = Fastify({ logger: false });
+    await fastify.register(fastifyJwt, { secret: TEST_JWT_SECRET });
+
+    await expect(initializeRealtime(fastify.server, fastify)).resolves.toBeUndefined();
+    await expect(fastify.close()).resolves.toBeUndefined();
+    vi.resetModules();
   });
 });
