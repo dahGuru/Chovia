@@ -30,7 +30,7 @@ concurrency:
 jobs:
   build:
     name: Build and publish AMD64 backend and migrator images
-    if: ${{ github.event_name == 'push' || inputs.confirm == 'deploy' }}
+    if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/deploy/staging-amd64-backend') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/deploy/staging-amd64-backend' && inputs.confirm == 'deploy') }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
     permissions:
@@ -89,237 +89,234 @@ jobs:
   deploy:
     name: Deploy API and BullMQ worker to OCI staging
     needs: build
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.confirm == 'deploy' && needs.build.result == 'success' }}
-    runs-on: ubuntu-latest
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/deploy/staging-amd64-backend' && inputs.confirm == 'deploy' && needs.build.result == 'success' }}
+    runs-on: [self-hosted, linux, x64, chovia-staging]
     environment: staging
     timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: read
     steps:
-      - name: Deploy with migration gate, paired readiness and rollback
-        uses: appleboy/ssh-action@7eaf76671a0d7eec5d98ee897acda4f968735a17 # v1.2.0
+      - name: Deploy locally with migration gate, paired readiness and rollback
+        shell: bash
         env:
           IMAGE_TAG: ${{ needs.build.outputs.tag }}
           GHCR_OWNER: ${{ needs.build.outputs.owner }}
           GHCR_USER: ${{ github.actor }}
-          GHCR_READ_TOKEN: ${{ secrets.GHCR_READ_TOKEN }}
+          GHCR_READ_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RUN_MIGRATIONS: ${{ inputs.run_migrations }}
           MIGRATION_ACK: ${{ inputs.migration_ack }}
-        with:
-          host: ${{ secrets.OCI_STAGING_HOST }}
-          username: ${{ secrets.OCI_STAGING_USER }}
-          key: ${{ secrets.OCI_STAGING_SSH_KEY }}
-          fingerprint: ${{ secrets.OCI_STAGING_SSH_FINGERPRINT }}
-          envs: IMAGE_TAG,GHCR_OWNER,GHCR_USER,GHCR_READ_TOKEN,RUN_MIGRATIONS,MIGRATION_ACK
-          script: |
-            set -Eeuo pipefail
-            ENV_FILE="/opt/chovia/.env.staging"
-            API_CONTAINER="chovia-api"
-            WORKER_CONTAINER="chovia-worker"
-            IMAGE="ghcr.io/${GHCR_OWNER}/chovia-backend:${IMAGE_TAG}"
-            MIGRATOR_IMAGE="ghcr.io/${GHCR_OWNER}/chovia-backend-migrator:${IMAGE_TAG}"
-            RECORD="/opt/chovia/.deployed_backend_image_tag"
-            API_PREVIOUS=""
-            WORKER_PREVIOUS=""
-            API_WAS_RUNNING=0
-            WORKER_WAS_RUNNING=0
-            PROMOTED=0
+        run: |
+          set -Eeuo pipefail
+          ENV_FILE="/opt/chovia/.env.staging"
+          API_CONTAINER="chovia-api"
+          WORKER_CONTAINER="chovia-worker"
+          IMAGE="ghcr.io/${GHCR_OWNER}/chovia-backend:${IMAGE_TAG}"
+          MIGRATOR_IMAGE="ghcr.io/${GHCR_OWNER}/chovia-backend-migrator:${IMAGE_TAG}"
+          RECORD="/opt/chovia/.deployed_backend_image_tag"
+          API_PREVIOUS=""
+          WORKER_PREVIOUS=""
+          API_WAS_RUNNING=0
+          WORKER_WAS_RUNNING=0
+          PROMOTED=0
 
-            if [ "$RUN_MIGRATIONS" = "true" ] && [ "$MIGRATION_ACK" != "APPLY_BACKWARD_COMPATIBLE_MIGRATIONS" ]; then
-              echo "ERROR: migration approval text missing; no deployment changes made." >&2
-              exit 1
-            fi
+          if [ "$RUN_MIGRATIONS" = "true" ] && [ "$MIGRATION_ACK" != "APPLY_BACKWARD_COMPATIBLE_MIGRATIONS" ]; then
+            echo "ERROR: migration approval text missing; no deployment changes made." >&2
+            exit 1
+          fi
 
-            if [ ! -f "$ENV_FILE" ] || [ "$(stat -c '%a' "$ENV_FILE")" != "600" ]; then
-              echo "ERROR: staging env file missing or permissions are not 600." >&2
-              exit 1
-            fi
+          if [ ! -f "$ENV_FILE" ] || [ "$(stat -c '%a' "$ENV_FILE")" != "600" ]; then
+            echo "ERROR: staging env file missing or permissions are not 600." >&2
+            exit 1
+          fi
 
-            if sudo docker inspect "$API_CONTAINER" >/dev/null 2>&1; then
-              API_PREVIOUS="$(sudo docker inspect --format '{{.Config.Image}}' "$API_CONTAINER")"
-              [ "$(sudo docker inspect --format '{{.State.Running}}' "$API_CONTAINER")" = "true" ] && API_WAS_RUNNING=1
-            fi
-            if sudo docker inspect "$WORKER_CONTAINER" >/dev/null 2>&1; then
-              WORKER_PREVIOUS="$(sudo docker inspect --format '{{.Config.Image}}' "$WORKER_CONTAINER")"
-              [ "$(sudo docker inspect --format '{{.State.Running}}' "$WORKER_CONTAINER")" = "true" ] && WORKER_WAS_RUNNING=1
-            fi
+          if sudo docker inspect "$API_CONTAINER" >/dev/null 2>&1; then
+            API_PREVIOUS="$(sudo docker inspect --format '{{.Config.Image}}' "$API_CONTAINER")"
+            [ "$(sudo docker inspect --format '{{.State.Running}}' "$API_CONTAINER")" = "true" ] && API_WAS_RUNNING=1
+          fi
+          if sudo docker inspect "$WORKER_CONTAINER" >/dev/null 2>&1; then
+            WORKER_PREVIOUS="$(sudo docker inspect --format '{{.Config.Image}}' "$WORKER_CONTAINER")"
+            [ "$(sudo docker inspect --format '{{.State.Running}}' "$WORKER_CONTAINER")" = "true" ] && WORKER_WAS_RUNNING=1
+          fi
 
-            rollback() {
-              STATUS=$?
-              trap - EXIT
-
-              if [ "$STATUS" -ne 0 ] && [ "$PROMOTED" -eq 1 ]; then
-                echo "Deployment failed; restoring previously running API/worker containers." >&2
-                ROLLBACK_FAILED=0
-
-                # Remove candidate containers if they were created. Missing containers are expected.
-                for CONTAINER in "$API_CONTAINER" "$WORKER_CONTAINER"; do
-                  if sudo docker inspect "$CONTAINER" >/dev/null 2>&1; then
-                    if ! sudo docker rm -f "$CONTAINER" >/dev/null; then
-                      echo "ERROR: could not remove failed candidate container: $CONTAINER" >&2
-                      ROLLBACK_FAILED=1
-                    fi
-                  fi
-                done
-
-                if [ "$API_WAS_RUNNING" -eq 1 ] && [ -n "$API_PREVIOUS" ]; then
-                  echo "Restoring previous API image: $API_PREVIOUS"
-                  if sudo docker run -d --name "$API_CONTAINER" --restart unless-stopped \
-                    --memory 384m --memory-swap 384m --cpus 0.50 --pids-limit 128 \
-                    --memory-reservation 256m --init --env-file "$ENV_FILE" \
-                    -e DATABASE_POOL_MAX=3 -e NODE_OPTIONS=--max-old-space-size=160 \
-                    --log-opt max-size=10m --log-opt max-file=3 \
-                    -p 127.0.0.1:4000:4000 "$API_PREVIOUS" >/dev/null; then
-                    API_ROLLBACK_READY=0
-                    for i in $(seq 1 30); do
-                      if sudo docker exec "$API_CONTAINER" wget -qO- http://127.0.0.1:4000/health/live >/dev/null 2>&1; then
-                        API_ROLLBACK_READY=1
-                        break
-                      fi
-                      sleep 2
-                    done
-                    if [ "$API_ROLLBACK_READY" -ne 1 ]; then
-                      echo "ERROR: previous API container did not pass its liveness check." >&2
-                      sudo docker logs --tail 80 "$API_CONTAINER" || true
-                      ROLLBACK_FAILED=1
-                    fi
-                  else
-                    echo "ERROR: failed to start previous API image." >&2
-                    ROLLBACK_FAILED=1
-                  fi
-                else
-                  echo "No previously running API container was recorded; API rollback is unavailable." >&2
-                fi
-
-                if [ "$WORKER_WAS_RUNNING" -eq 1 ] && [ -n "$WORKER_PREVIOUS" ]; then
-                  echo "Restoring previous worker image: $WORKER_PREVIOUS"
-                  # Disable the candidate-specific health check: an older worker image may not
-                  # expose port 4001. Verify its actual node dist/worker.js process instead.
-                  if sudo docker run -d --name "$WORKER_CONTAINER" --restart unless-stopped \
-                    --memory 256m --memory-swap 256m --cpus 0.35 --pids-limit 128 \
-                    --memory-reservation 160m --init --env-file "$ENV_FILE" \
-                    -e DATABASE_POOL_MAX=3 -e WORKER_EMAIL_CONCURRENCY=1 \
-                    -e WORKER_NOTIFICATION_CONCURRENCY=1 -e WORKER_DELIVERY_CONCURRENCY=1 \
-                    -e WORKER_FINANCIAL_CONCURRENCY=1 -e NODE_OPTIONS=--max-old-space-size=112 \
-                    --no-healthcheck --log-opt max-size=10m --log-opt max-file=3 \
-                    "$WORKER_PREVIOUS" node dist/worker.js >/dev/null; then
-                    WORKER_ROLLBACK_READY=0
-                    for i in $(seq 1 30); do
-                      if sudo docker exec "$WORKER_CONTAINER" node -e 'const fs=require("node:fs");const isPid=p=>p.length>0&&[...p].every(c=>c>="0"&&c<="9");const ok=fs.readdirSync("/proc").some(p=>isPid(p)&&(()=>{try{return fs.readFileSync("/proc/"+p+"/cmdline").toString().split(String.fromCharCode(0)).some(a=>a==="dist/worker.js"||a.endsWith("/dist/worker.js"))}catch{return false}})());process.exit(ok?0:1)' >/dev/null 2>&1; then
-                        WORKER_ROLLBACK_READY=1
-                        break
-                      fi
-                      sleep 2
-                    done
-                    if [ "$WORKER_ROLLBACK_READY" -ne 1 ]; then
-                      echo "ERROR: previous worker process did not remain running." >&2
-                      sudo docker logs --tail 100 "$WORKER_CONTAINER" || true
-                      ROLLBACK_FAILED=1
-                    else
-                      echo "Previous worker process is running. Legacy worker heartbeat/readiness is not assumed."
-                    fi
-                  else
-                    echo "ERROR: failed to start previous worker image." >&2
-                    ROLLBACK_FAILED=1
-                  fi
-                else
-                  echo "No previously running worker container was recorded; worker rollback is unavailable." >&2
-                fi
-
-                if [ "$ROLLBACK_FAILED" -eq 0 ]; then
-                  echo "Rollback completed for all previously running services."
-                else
-                  echo "CRITICAL: rollback was incomplete; inspect container state and logs before retrying deployment." >&2
-                fi
-              fi
-
-              exit "$STATUS"
-            }
-            trap rollback EXIT
-
-            printf '%s' "$GHCR_READ_TOKEN" | sudo docker login ghcr.io -u "$GHCR_USER" --password-stdin
-            unset GHCR_READ_TOKEN
-            sudo docker pull "$IMAGE"
-            sudo docker pull "$MIGRATOR_IMAGE"
-
-            # This 1 GB VM cannot safely run the old pair alongside migration tooling and new services.
-            # Pulls are complete; now enter a short maintenance window and enable rollback.
-            PROMOTED=1
-            sudo docker stop --time 45 "$API_CONTAINER" "$WORKER_CONTAINER" >/dev/null 2>&1 || true
-            sudo docker rm "$API_CONTAINER" "$WORKER_CONTAINER" >/dev/null 2>&1 || true
-
-            if [ "$RUN_MIGRATIONS" = "true" ]; then
-              echo "Applying pending Prisma migrations using DIRECT_URL."
-              sudo docker run --rm --memory 256m --memory-swap 256m --cpus 0.35 \
-                --env-file "$ENV_FILE" \
-                "$MIGRATOR_IMAGE" pnpm exec prisma migrate deploy --schema database/prisma/schema.prisma
-            else
-              echo "Checking migration status; deployment stops if migrations are pending."
-              sudo docker run --rm --memory 192m --memory-swap 192m --cpus 0.25 \
-                --env-file "$ENV_FILE" \
-                "$MIGRATOR_IMAGE" pnpm exec prisma migrate status --schema database/prisma/schema.prisma
-            fi
-
-            sudo docker run -d --name "$API_CONTAINER" --restart unless-stopped \
-              --memory 384m --memory-swap 384m --cpus 0.50 --pids-limit 128 \
-              --memory-reservation 256m --init --env-file "$ENV_FILE" \
-              -e DATABASE_POOL_MAX=3 -e NODE_OPTIONS=--max-old-space-size=160 \
-              --log-opt max-size=10m --log-opt max-file=3 \
-              -p 127.0.0.1:4000:4000 "$IMAGE" >/dev/null
-
-            API_READY=0
-            for i in $(seq 1 30); do
-              if sudo docker exec "$API_CONTAINER" wget -qO- http://127.0.0.1:4000/health/live >/dev/null 2>&1; then
-                API_READY=1
-                break
-              fi
-              sleep 2
-            done
-            if [ "$API_READY" -ne 1 ]; then
-              echo "ERROR: API liveness check failed." >&2
-              sudo docker logs --tail 80 "$API_CONTAINER" || true
-              exit 1
-            fi
-
-            sudo docker run -d --name "$WORKER_CONTAINER" --restart unless-stopped \
-              --memory 256m --memory-swap 256m --cpus 0.35 --pids-limit 128 \
-              --memory-reservation 160m --init --env-file "$ENV_FILE" \
-              -e DATABASE_POOL_MAX=3 -e WORKER_EMAIL_CONCURRENCY=1 \
-              -e WORKER_NOTIFICATION_CONCURRENCY=1 -e WORKER_DELIVERY_CONCURRENCY=1 \
-              -e WORKER_FINANCIAL_CONCURRENCY=1 -e NODE_OPTIONS=--max-old-space-size=112 \
-              --health-cmd "wget -qO- http://127.0.0.1:4001/health/ready >/dev/null || exit 1" \
-              --health-interval 15s --health-timeout 5s --health-start-period 20s --health-retries 3 \
-              --log-opt max-size=10m --log-opt max-file=3 "$IMAGE" \
-              node dist/worker.js >/dev/null
-
-            WORKER_READY=0
-            for i in $(seq 1 30); do
-              if sudo docker exec "$WORKER_CONTAINER" wget -qO- http://127.0.0.1:4001/health/ready >/dev/null 2>&1; then
-                WORKER_READY=1
-                break
-              fi
-              sleep 2
-            done
-            if [ "$WORKER_READY" -ne 1 ]; then
-              echo "ERROR: BullMQ worker readiness check failed." >&2
-              sudo docker logs --tail 100 "$WORKER_CONTAINER" || true
-              exit 1
-            fi
-
-            API_READY=0
-            for i in $(seq 1 15); do
-              if curl -fsS --max-time 3 http://127.0.0.1:4000/health/ready >/dev/null 2>&1; then
-                API_READY=1
-                break
-              fi
-              sleep 2
-            done
-            if [ "$API_READY" -ne 1 ]; then
-              echo "ERROR: API dependency/worker readiness check failed." >&2
-              sudo docker logs --tail 100 "$API_CONTAINER" || true
-              exit 1
-            fi
-
-            printf '%s\n' "$IMAGE_TAG" > "$RECORD"
-            chmod 600 "$RECORD"
-            PROMOTED=0
+          rollback() {
+            STATUS=$?
             trap - EXIT
-            echo "CHOVIA API and BullMQ worker are healthy: $IMAGE_TAG"
+
+            if [ "$STATUS" -ne 0 ] && [ "$PROMOTED" -eq 1 ]; then
+              echo "Deployment failed; restoring previously running API/worker containers." >&2
+              ROLLBACK_FAILED=0
+
+              # Remove candidate containers if they were created. Missing containers are expected.
+              for CONTAINER in "$API_CONTAINER" "$WORKER_CONTAINER"; do
+                if sudo docker inspect "$CONTAINER" >/dev/null 2>&1; then
+                  if ! sudo docker rm -f "$CONTAINER" >/dev/null; then
+                    echo "ERROR: could not remove failed candidate container: $CONTAINER" >&2
+                    ROLLBACK_FAILED=1
+                  fi
+                fi
+              done
+
+              if [ "$API_WAS_RUNNING" -eq 1 ] && [ -n "$API_PREVIOUS" ]; then
+                echo "Restoring previous API image: $API_PREVIOUS"
+                if sudo docker run -d --name "$API_CONTAINER" --restart unless-stopped \
+                  --memory 384m --memory-swap 384m --cpus 0.50 --pids-limit 128 \
+                  --memory-reservation 256m --init --env-file "$ENV_FILE" \
+                  -e DATABASE_POOL_MAX=3 -e NODE_OPTIONS=--max-old-space-size=160 \
+                  --log-opt max-size=10m --log-opt max-file=3 \
+                  -p 127.0.0.1:4000:4000 "$API_PREVIOUS" >/dev/null; then
+                  API_ROLLBACK_READY=0
+                  for i in $(seq 1 30); do
+                    if sudo docker exec "$API_CONTAINER" wget -qO- http://127.0.0.1:4000/health/live >/dev/null 2>&1; then
+                      API_ROLLBACK_READY=1
+                      break
+                    fi
+                    sleep 2
+                  done
+                  if [ "$API_ROLLBACK_READY" -ne 1 ]; then
+                    echo "ERROR: previous API container did not pass its liveness check." >&2
+                    sudo docker logs --tail 80 "$API_CONTAINER" || true
+                    ROLLBACK_FAILED=1
+                  fi
+                else
+                  echo "ERROR: failed to start previous API image." >&2
+                  ROLLBACK_FAILED=1
+                fi
+              else
+                echo "No previously running API container was recorded; API rollback is unavailable." >&2
+              fi
+
+              if [ "$WORKER_WAS_RUNNING" -eq 1 ] && [ -n "$WORKER_PREVIOUS" ]; then
+                echo "Restoring previous worker image: $WORKER_PREVIOUS"
+                # Disable the candidate-specific health check: an older worker image may not
+                # expose port 4001. Verify its actual node dist/worker.js process instead.
+                if sudo docker run -d --name "$WORKER_CONTAINER" --restart unless-stopped \
+                  --memory 256m --memory-swap 256m --cpus 0.35 --pids-limit 128 \
+                  --memory-reservation 160m --init --env-file "$ENV_FILE" \
+                  -e DATABASE_POOL_MAX=3 -e WORKER_EMAIL_CONCURRENCY=1 \
+                  -e WORKER_NOTIFICATION_CONCURRENCY=1 -e WORKER_DELIVERY_CONCURRENCY=1 \
+                  -e WORKER_FINANCIAL_CONCURRENCY=1 -e NODE_OPTIONS=--max-old-space-size=112 \
+                  --no-healthcheck --log-opt max-size=10m --log-opt max-file=3 \
+                  "$WORKER_PREVIOUS" node dist/worker.js >/dev/null; then
+                  WORKER_ROLLBACK_READY=0
+                  for i in $(seq 1 30); do
+                    if sudo docker exec "$WORKER_CONTAINER" node -e 'const fs=require("node:fs");const isPid=p=>p.length>0&&[...p].every(c=>c>="0"&&c<="9");const ok=fs.readdirSync("/proc").some(p=>isPid(p)&&(()=>{try{return fs.readFileSync("/proc/"+p+"/cmdline").toString().split(String.fromCharCode(0)).some(a=>a==="dist/worker.js"||a.endsWith("/dist/worker.js"))}catch{return false}})());process.exit(ok?0:1)' >/dev/null 2>&1; then
+                      WORKER_ROLLBACK_READY=1
+                      break
+                    fi
+                    sleep 2
+                  done
+                  if [ "$WORKER_ROLLBACK_READY" -ne 1 ]; then
+                    echo "ERROR: previous worker process did not remain running." >&2
+                    sudo docker logs --tail 100 "$WORKER_CONTAINER" || true
+                    ROLLBACK_FAILED=1
+                  else
+                    echo "Previous worker process is running. Legacy worker heartbeat/readiness is not assumed."
+                  fi
+                else
+                  echo "ERROR: failed to start previous worker image." >&2
+                  ROLLBACK_FAILED=1
+                fi
+              else
+                echo "No previously running worker container was recorded; worker rollback is unavailable." >&2
+              fi
+
+              if [ "$ROLLBACK_FAILED" -eq 0 ]; then
+                echo "Rollback completed for all previously running services."
+              else
+                echo "CRITICAL: rollback was incomplete; inspect container state and logs before retrying deployment." >&2
+              fi
+            fi
+
+            exit "$STATUS"
+          }
+          trap rollback EXIT
+
+          printf '%s' "$GHCR_READ_TOKEN" | sudo docker login ghcr.io -u "$GHCR_USER" --password-stdin
+          unset GHCR_READ_TOKEN
+          sudo docker pull "$IMAGE"
+          sudo docker pull "$MIGRATOR_IMAGE"
+
+          # This 1 GB VM cannot safely run the old pair alongside migration tooling and new services.
+          # Pulls are complete; now enter a short maintenance window and enable rollback.
+          PROMOTED=1
+          sudo docker stop --time 45 "$API_CONTAINER" "$WORKER_CONTAINER" >/dev/null 2>&1 || true
+          sudo docker rm "$API_CONTAINER" "$WORKER_CONTAINER" >/dev/null 2>&1 || true
+
+          if [ "$RUN_MIGRATIONS" = "true" ]; then
+            echo "Applying pending Prisma migrations using DIRECT_URL."
+            sudo docker run --rm --memory 256m --memory-swap 256m --cpus 0.35 \
+              --env-file "$ENV_FILE" \
+              "$MIGRATOR_IMAGE" pnpm exec prisma migrate deploy --schema database/prisma/schema.prisma
+          else
+            echo "Checking migration status; deployment stops if migrations are pending."
+            sudo docker run --rm --memory 192m --memory-swap 192m --cpus 0.25 \
+              --env-file "$ENV_FILE" \
+              "$MIGRATOR_IMAGE" pnpm exec prisma migrate status --schema database/prisma/schema.prisma
+          fi
+
+          sudo docker run -d --name "$API_CONTAINER" --restart unless-stopped \
+            --memory 384m --memory-swap 384m --cpus 0.50 --pids-limit 128 \
+            --memory-reservation 256m --init --env-file "$ENV_FILE" \
+            -e DATABASE_POOL_MAX=3 -e NODE_OPTIONS=--max-old-space-size=160 \
+            --log-opt max-size=10m --log-opt max-file=3 \
+            -p 127.0.0.1:4000:4000 "$IMAGE" >/dev/null
+
+          API_READY=0
+          for i in $(seq 1 30); do
+            if sudo docker exec "$API_CONTAINER" wget -qO- http://127.0.0.1:4000/health/live >/dev/null 2>&1; then
+              API_READY=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$API_READY" -ne 1 ]; then
+            echo "ERROR: API liveness check failed." >&2
+            sudo docker logs --tail 80 "$API_CONTAINER" || true
+            exit 1
+          fi
+
+          sudo docker run -d --name "$WORKER_CONTAINER" --restart unless-stopped \
+            --memory 256m --memory-swap 256m --cpus 0.35 --pids-limit 128 \
+            --memory-reservation 160m --init --env-file "$ENV_FILE" \
+            -e DATABASE_POOL_MAX=3 -e WORKER_EMAIL_CONCURRENCY=1 \
+            -e WORKER_NOTIFICATION_CONCURRENCY=1 -e WORKER_DELIVERY_CONCURRENCY=1 \
+            -e WORKER_FINANCIAL_CONCURRENCY=1 -e NODE_OPTIONS=--max-old-space-size=112 \
+            --health-cmd "wget -qO- http://127.0.0.1:4001/health/ready >/dev/null || exit 1" \
+            --health-interval 15s --health-timeout 5s --health-start-period 20s --health-retries 3 \
+            --log-opt max-size=10m --log-opt max-file=3 "$IMAGE" \
+            node dist/worker.js >/dev/null
+
+          WORKER_READY=0
+          for i in $(seq 1 30); do
+            if sudo docker exec "$WORKER_CONTAINER" wget -qO- http://127.0.0.1:4001/health/ready >/dev/null 2>&1; then
+              WORKER_READY=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$WORKER_READY" -ne 1 ]; then
+            echo "ERROR: BullMQ worker readiness check failed." >&2
+            sudo docker logs --tail 100 "$WORKER_CONTAINER" || true
+            exit 1
+          fi
+
+          API_READY=0
+          for i in $(seq 1 15); do
+            if curl -fsS --max-time 3 http://127.0.0.1:4000/health/ready >/dev/null 2>&1; then
+              API_READY=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$API_READY" -ne 1 ]; then
+            echo "ERROR: API dependency/worker readiness check failed." >&2
+            sudo docker logs --tail 100 "$API_CONTAINER" || true
+            exit 1
+          fi
+
+          printf '%s\n' "$IMAGE_TAG" > "$RECORD"
+          chmod 600 "$RECORD"
+          PROMOTED=0
+          trap - EXIT
+          echo "CHOVIA API and BullMQ worker are healthy: $IMAGE_TAG"
