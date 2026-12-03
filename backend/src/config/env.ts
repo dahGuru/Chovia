@@ -140,11 +140,7 @@ function validatePublicPortalUrl(
       path: [field],
       message: `${field} must use https:// in production.`,
     });
-  } else if (
-    envName === "staging" &&
-    parsed.protocol !== "https:" &&
-    parsed.protocol !== "http:"
-  ) {
+  } else if (envName === "staging" && parsed.protocol !== "https:" && parsed.protocol !== "http:") {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
       path: [field],
@@ -544,12 +540,7 @@ export const environmentSchema = z
       }
 
       validatePublicPortalUrl(data.FRONTEND_URL, "FRONTEND_URL", "staging", ctx);
-      validatePublicPortalUrl(
-        data.RESTAURANT_PORTAL_URL,
-        "RESTAURANT_PORTAL_URL",
-        "staging",
-        ctx,
-      );
+      validatePublicPortalUrl(data.RESTAURANT_PORTAL_URL, "RESTAURANT_PORTAL_URL", "staging", ctx);
       if (data.ADMIN_PORTAL_URL) {
         validatePublicPortalUrl(data.ADMIN_PORTAL_URL, "ADMIN_PORTAL_URL", "staging", ctx);
       }

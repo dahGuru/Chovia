@@ -224,9 +224,8 @@ async function startRealtimeInstance(): Promise<ServerInstance> {
   registerPrismaMock();
 
   const { initRedis, disconnectRedis } = await import("../cache/redis.js");
-  const { initializeRealtime, dispatchRealtimeOutboxEvent } = await import(
-    "../realtime/realtime.server.js"
-  );
+  const { initializeRealtime, dispatchRealtimeOutboxEvent } =
+    await import("../realtime/realtime.server.js");
 
   await initRedis();
 

@@ -9,12 +9,12 @@
 
 ## 2. VCN & Security List Requirements
 
-| Direction | Port | Source/Destination | Purpose |
-| --- | --- | --- | --- |
-| Ingress | `443` | `0.0.0.0/0` | HTTPS via Nginx TLS termination |
-| Ingress | `80` | `0.0.0.0/0` | ACME HTTP-01 challenge + redirect to 443 |
-| Ingress | `22` | Admin static CIDR only | SSH for CI/CD & operations |
-| Internal only | `5432`, `6379`, `4000` | Docker `chovia_internal` bridge | **NEVER expose publicly** |
+| Direction     | Port                   | Source/Destination              | Purpose                                  |
+| ------------- | ---------------------- | ------------------------------- | ---------------------------------------- |
+| Ingress       | `443`                  | `0.0.0.0/0`                     | HTTPS via Nginx TLS termination          |
+| Ingress       | `80`                   | `0.0.0.0/0`                     | ACME HTTP-01 challenge + redirect to 443 |
+| Ingress       | `22`                   | Admin static CIDR only          | SSH for CI/CD & operations               |
+| Internal only | `5432`, `6379`, `4000` | Docker `chovia_internal` bridge | **NEVER expose publicly**                |
 
 Configure UFW on the VM to allow only `22/tcp`, `80/tcp`, and `443/tcp`.
 
