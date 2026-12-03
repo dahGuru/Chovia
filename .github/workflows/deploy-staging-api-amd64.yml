@@ -1,26 +1,31 @@
-name: Deploy Staging API (OCI AMD64)
+name: Deploy CHOVIA API + Worker (OCI AMD64 Staging)
 
 on:
   workflow_dispatch:
     inputs:
       confirm:
-        description: "Type deploy to build and deploy the API-only staging container"
+        description: "Type deploy to build and deploy API + worker to staging"
         required: true
         type: string
+      run_migrations:
+        description: "Apply pending Prisma migrations before replacing services"
+        required: true
+        default: false
+        type: boolean
 
 permissions:
   contents: read
 
 concurrency:
-  group: deploy-staging-api-amd64
+  group: deploy-chovia-staging-amd64
   cancel-in-progress: false
 
 jobs:
   build:
-    name: Build and publish backend API image (AMD64)
+    name: Build and publish AMD64 backend and migrator images
     if: ${{ inputs.confirm == 'deploy' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 35
     permissions:
       contents: read
       packages: write
@@ -47,7 +52,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push backend runtime image for AMD64
+      - name: Build and push API/worker runtime image (AMD64)
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
@@ -59,116 +64,178 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      - name: Build and push Prisma migrator image (AMD64)
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: infra/docker/backend.Dockerfile
+          target: migrator
+          platforms: linux/amd64
+          push: true
+          tags: ghcr.io/${{ github.repository_owner }}/chovia-backend-migrator:${{ steps.meta.outputs.tag }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
   deploy:
-    name: Deploy API-only container to OCI staging
+    name: Deploy API and BullMQ worker to OCI staging
     needs: build
     if: ${{ needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     environment: staging
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
-      - name: Deploy with readiness check and immutable rollback
+      - name: Deploy with migration gate, paired readiness and rollback
         uses: appleboy/ssh-action@7eaf76671a0d7eec5d98ee897acda4f968735a17 # v1.2.0
         env:
           IMAGE_TAG: ${{ needs.build.outputs.tag }}
           GHCR_OWNER: ${{ github.repository_owner }}
           GHCR_USER: ${{ github.actor }}
           GHCR_READ_TOKEN: ${{ secrets.GHCR_READ_TOKEN }}
-          ROLLBACK_TAG: ""
+          RUN_MIGRATIONS: ${{ inputs.run_migrations }}
         with:
           host: ${{ secrets.OCI_STAGING_HOST }}
           username: ${{ secrets.OCI_STAGING_USER }}
           key: ${{ secrets.OCI_STAGING_SSH_KEY }}
           fingerprint: ${{ secrets.OCI_STAGING_SSH_FINGERPRINT }}
-          envs: IMAGE_TAG,GHCR_OWNER,GHCR_USER,GHCR_READ_TOKEN,ROLLBACK_TAG
+          envs: IMAGE_TAG,GHCR_OWNER,GHCR_USER,GHCR_READ_TOKEN,RUN_MIGRATIONS
           script: |
-            set -euo pipefail
+            set -Eeuo pipefail
             ENV_FILE="/opt/chovia/.env.staging"
-            DEPLOY_RECORD="/opt/chovia/.deployed_api_image_tag"
-            CONTAINER="chovia-api"
+            API_CONTAINER="chovia-api"
+            WORKER_CONTAINER="chovia-worker"
             IMAGE="ghcr.io/${GHCR_OWNER}/chovia-backend:${IMAGE_TAG}"
+            MIGRATOR_IMAGE="ghcr.io/${GHCR_OWNER}/chovia-backend-migrator:${IMAGE_TAG}"
+            RECORD="/opt/chovia/.deployed_backend_image_tag"
+            API_PREVIOUS=""
+            WORKER_PREVIOUS=""
+            API_WAS_RUNNING=0
+            WORKER_WAS_RUNNING=0
+            PROMOTED=0
 
-            if [ ! -f "$ENV_FILE" ]; then
-              echo "ERROR: Missing staging environment file." >&2
+            if [ ! -f "$ENV_FILE" ] || [ "$(stat -c '%a' "$ENV_FILE")" != "600" ]; then
+              echo "ERROR: staging env file missing or permissions are not 600." >&2
               exit 1
             fi
-            if [ "$(stat -c '%a' "$ENV_FILE")" != "600" ]; then
-              echo "ERROR: Staging environment file must have mode 600." >&2
-              exit 1
+
+            if docker inspect "$API_CONTAINER" >/dev/null 2>&1; then
+              API_PREVIOUS="$(docker inspect --format '{{.Config.Image}}' "$API_CONTAINER")"
+              [ "$(docker inspect --format '{{.State.Running}}' "$API_CONTAINER")" = "true" ] && API_WAS_RUNNING=1
+            fi
+            if docker inspect "$WORKER_CONTAINER" >/dev/null 2>&1; then
+              WORKER_PREVIOUS="$(docker inspect --format '{{.Config.Image}}' "$WORKER_CONTAINER")"
+              [ "$(docker inspect --format '{{.State.Running}}' "$WORKER_CONTAINER")" = "true" ] && WORKER_WAS_RUNNING=1
             fi
 
-            PREVIOUS_IMAGE=""
-            if docker container inspect "$CONTAINER" >/dev/null 2>&1; then
-              PREVIOUS_IMAGE="$(docker inspect --format '{{.Config.Image}}' "$CONTAINER")"
-            elif [ -f "$DEPLOY_RECORD" ]; then
-              PREVIOUS_TAG="$(tr -d '[:space:]' < "$DEPLOY_RECORD")"
-              if [ -n "$PREVIOUS_TAG" ]; then
-                PREVIOUS_IMAGE="ghcr.io/${GHCR_OWNER}/chovia-backend:${PREVIOUS_TAG}"
+            rollback() {
+              STATUS=$?
+              if [ "$STATUS" -ne 0 ] && [ "$PROMOTED" -eq 1 ]; then
+                echo "Deployment failed; attempting to restore previous API/worker containers." >&2
+                docker rm -f "$API_CONTAINER" "$WORKER_CONTAINER" >/dev/null 2>&1 || true
+                if [ -n "$API_PREVIOUS" ] && [ "$API_WAS_RUNNING" -eq 1 ]; then
+                  docker run -d --name "$API_CONTAINER" --restart unless-stopped \
+                    --memory 384m --memory-swap 384m --cpus 0.50 --pids-limit 128 \
+                    --memory-reservation 256m --init --env-file "$ENV_FILE" \
+                    -e DATABASE_POOL_MAX=3 -e NODE_OPTIONS=--max-old-space-size=160 \
+                    --log-opt max-size=10m --log-opt max-file=3 \
+                    -p 127.0.0.1:4000:4000 "$API_PREVIOUS" >/dev/null || true
+                fi
+                if [ -n "$WORKER_PREVIOUS" ] && [ "$WORKER_WAS_RUNNING" -eq 1 ]; then
+                  docker run -d --name "$WORKER_CONTAINER" --restart unless-stopped \
+                    --memory 256m --memory-swap 256m --cpus 0.35 --pids-limit 128 \
+                    --memory-reservation 160m --init --env-file "$ENV_FILE" \
+                    -e DATABASE_POOL_MAX=3 -e WORKER_EMAIL_CONCURRENCY=1 \
+                    -e WORKER_NOTIFICATION_CONCURRENCY=1 -e WORKER_DELIVERY_CONCURRENCY=1 \
+                    -e WORKER_FINANCIAL_CONCURRENCY=1 -e NODE_OPTIONS=--max-old-space-size=112 \
+                    --log-opt max-size=10m --log-opt max-file=3 "$WORKER_PREVIOUS" \
+                    node dist/worker.js >/dev/null || true
+                fi
               fi
-            fi
+              exit "$STATUS"
+            }
+            trap rollback EXIT
 
             printf '%s' "$GHCR_READ_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
             unset GHCR_READ_TOKEN
             docker pull "$IMAGE"
+            docker pull "$MIGRATOR_IMAGE"
 
-            docker rm -f chovia-api-candidate >/dev/null 2>&1 || true
-            docker run -d --name chovia-api-candidate \
-              --restart unless-stopped \
-              --memory 600m --memory-swap 768m --cpus 0.75 \
-              --env-file "$ENV_FILE" \
-              -p 127.0.0.1:4001:4000 \
-              "$IMAGE" >/dev/null
+            if [ "$RUN_MIGRATIONS" = "true" ]; then
+              echo "Applying pending Prisma migrations using DIRECT_URL."
+              docker run --rm --memory 384m --memory-swap 384m --cpus 0.50 \
+                --env-file "$ENV_FILE" -e DATABASE_URL -e DIRECT_URL \
+                "$MIGRATOR_IMAGE" pnpm exec prisma migrate deploy --schema database/prisma/schema.prisma
+            else
+              echo "Checking migration status; deployment stops if migrations are pending."
+              docker run --rm --memory 256m --memory-swap 256m --cpus 0.35 \
+                --env-file "$ENV_FILE" -e DATABASE_URL -e DIRECT_URL \
+                "$MIGRATOR_IMAGE" pnpm exec prisma migrate status --schema database/prisma/schema.prisma
+            fi
 
-            READY=0
+            # This 1 GB VM cannot safely run old and candidate API/worker pairs together.
+            # Stop the previous pair only after image pulls and migration checks succeed.
+            docker rm -f "$API_CONTAINER" "$WORKER_CONTAINER" >/dev/null 2>&1 || true
+            PROMOTED=1
+
+            docker run -d --name "$API_CONTAINER" --restart unless-stopped \
+              --memory 384m --memory-swap 384m --cpus 0.50 --pids-limit 128 \
+              --memory-reservation 256m --init --env-file "$ENV_FILE" \
+              -e DATABASE_POOL_MAX=3 -e NODE_OPTIONS=--max-old-space-size=160 \
+              --log-opt max-size=10m --log-opt max-file=3 \
+              -p 127.0.0.1:4000:4000 "$IMAGE" >/dev/null
+
+            API_READY=0
             for i in $(seq 1 30); do
-              if curl -fsS --max-time 3 http://127.0.0.1:4001/health/ready >/dev/null; then
-                READY=1
+              if docker exec "$API_CONTAINER" wget -qO- http://127.0.0.1:4000/health/live >/dev/null 2>&1; then
+                API_READY=1
                 break
               fi
-              sleep 3
+              sleep 2
             done
-
-            if [ "$READY" -ne 1 ]; then
-              echo "ERROR: Candidate API failed readiness check; existing deployment remains untouched." >&2
-              docker logs --tail 80 chovia-api-candidate || true
-              docker rm -f chovia-api-candidate >/dev/null 2>&1 || true
+            if [ "$API_READY" -ne 1 ]; then
+              echo "ERROR: API liveness check failed." >&2
+              docker logs --tail 80 "$API_CONTAINER" || true
               exit 1
             fi
 
-            docker rm -f chovia-api-candidate >/dev/null 2>&1 || true
-            docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
-            docker run -d --name "$CONTAINER" \
-              --restart unless-stopped \
-              --memory 600m --memory-swap 768m --cpus 0.75 \
-              --env-file "$ENV_FILE" \
-              -p 127.0.0.1:4000:4000 \
-              "$IMAGE" >/dev/null
+            docker run -d --name "$WORKER_CONTAINER" --restart unless-stopped \
+              --memory 256m --memory-swap 256m --cpus 0.35 --pids-limit 128 \
+              --memory-reservation 160m --init --env-file "$ENV_FILE" \
+              -e DATABASE_POOL_MAX=3 -e WORKER_EMAIL_CONCURRENCY=1 \
+              -e WORKER_NOTIFICATION_CONCURRENCY=1 -e WORKER_DELIVERY_CONCURRENCY=1 \
+              -e WORKER_FINANCIAL_CONCURRENCY=1 -e NODE_OPTIONS=--max-old-space-size=112 \
+              --log-opt max-size=10m --log-opt max-file=3 "$IMAGE" \
+              node dist/worker.js >/dev/null
 
-            READY=0
-            for i in $(seq 1 20); do
-              if curl -fsS --max-time 3 http://127.0.0.1:4000/health/ready >/dev/null; then
-                READY=1
+            WORKER_READY=0
+            for i in $(seq 1 30); do
+              if docker exec "$WORKER_CONTAINER" wget -qO- http://127.0.0.1:4001/health/ready >/dev/null 2>&1; then
+                WORKER_READY=1
                 break
               fi
-              sleep 3
+              sleep 2
             done
-
-            if [ "$READY" -ne 1 ]; then
-              echo "ERROR: Promoted API failed readiness check." >&2
-              docker logs --tail 80 "$CONTAINER" || true
-              docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
-              if [ -n "$PREVIOUS_IMAGE" ]; then
-                echo "Restoring previous API image." >&2
-                docker run -d --name "$CONTAINER" \
-                  --restart unless-stopped \
-                  --memory 600m --memory-swap 768m --cpus 0.75 \
-                  --env-file "$ENV_FILE" \
-                  -p 127.0.0.1:4000:4000 \
-                  "$PREVIOUS_IMAGE" >/dev/null
-              fi
+            if [ "$WORKER_READY" -ne 1 ]; then
+              echo "ERROR: BullMQ worker readiness check failed." >&2
+              docker logs --tail 100 "$WORKER_CONTAINER" || true
               exit 1
             fi
 
-            printf '%s\\n' "$IMAGE_TAG" > "$DEPLOY_RECORD"
-            chmod 600 "$DEPLOY_RECORD"
-            echo "API-only staging deployment healthy: $IMAGE_TAG"
+            API_READY=0
+            for i in $(seq 1 15); do
+              if curl -fsS --max-time 3 http://127.0.0.1:4000/health/ready >/dev/null 2>&1; then
+                API_READY=1
+                break
+              fi
+              sleep 2
+            done
+            if [ "$API_READY" -ne 1 ]; then
+              echo "ERROR: API dependency/worker readiness check failed." >&2
+              docker logs --tail 100 "$API_CONTAINER" || true
+              exit 1
+            fi
+
+            printf '%s\n' "$IMAGE_TAG" > "$RECORD"
+            chmod 600 "$RECORD"
+            PROMOTED=0
+            trap - EXIT
+            echo "CHOVIA API and BullMQ worker are healthy: $IMAGE_TAG"
