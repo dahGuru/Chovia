@@ -175,12 +175,12 @@ jobs:
             if [ "$RUN_MIGRATIONS" = "true" ]; then
               echo "Applying pending Prisma migrations using DIRECT_URL."
               sudo docker run --rm --memory 384m --memory-swap 384m --cpus 0.50 \
-                --env-file "$ENV_FILE" -e DATABASE_URL -e DIRECT_URL \
+                --env-file "$ENV_FILE" \
                 "$MIGRATOR_IMAGE" pnpm exec prisma migrate deploy --schema database/prisma/schema.prisma
             else
               echo "Checking migration status; deployment stops if migrations are pending."
               sudo docker run --rm --memory 256m --memory-swap 256m --cpus 0.35 \
-                --env-file "$ENV_FILE" -e DATABASE_URL -e DIRECT_URL \
+                --env-file "$ENV_FILE" \
                 "$MIGRATOR_IMAGE" pnpm exec prisma migrate status --schema database/prisma/schema.prisma
             fi
 
