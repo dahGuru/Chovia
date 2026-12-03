@@ -19,7 +19,7 @@ export function createFinancialWorker(): Worker | null {
 
   const worker = new Worker(QUEUE_NAMES.FINANCIAL, processFinancialJob, {
     connection: parseRedisUrl(env.REDIS_URL),
-    concurrency: 1,
+    concurrency: env.WORKER_FINANCIAL_CONCURRENCY,
   });
 
   worker.on("failed", (job, error) => {
