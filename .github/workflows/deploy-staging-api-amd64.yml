@@ -162,11 +162,11 @@ jobs:
 
                 if [ "$API_WAS_RUNNING" -eq 1 ] && [ -n "$API_PREVIOUS" ]; then
                   echo "Restoring previous API image: $API_PREVIOUS"
-                  if sudo docker run -d --name "$API_CONTAINER" --restart unless-stopped \\
-                    --memory 384m --memory-swap 384m --cpus 0.50 --pids-limit 128 \\
-                    --memory-reservation 256m --init --env-file "$ENV_FILE" \\
-                    -e DATABASE_POOL_MAX=3 -e NODE_OPTIONS=--max-old-space-size=160 \\
-                    --log-opt max-size=10m --log-opt max-file=3 \\
+                  if sudo docker run -d --name "$API_CONTAINER" --restart unless-stopped \
+                    --memory 384m --memory-swap 384m --cpus 0.50 --pids-limit 128 \
+                    --memory-reservation 256m --init --env-file "$ENV_FILE" \
+                    -e DATABASE_POOL_MAX=3 -e NODE_OPTIONS=--max-old-space-size=160 \
+                    --log-opt max-size=10m --log-opt max-file=3 \
                     -p 127.0.0.1:4000:4000 "$API_PREVIOUS" >/dev/null; then
                     API_ROLLBACK_READY=0
                     for i in $(seq 1 30); do
@@ -193,17 +193,17 @@ jobs:
                   echo "Restoring previous worker image: $WORKER_PREVIOUS"
                   # Disable the candidate-specific health check: an older worker image may not
                   # expose port 4001. Verify its actual node dist/worker.js process instead.
-                  if sudo docker run -d --name "$WORKER_CONTAINER" --restart unless-stopped \\
-                    --memory 256m --memory-swap 256m --cpus 0.35 --pids-limit 128 \\
-                    --memory-reservation 160m --init --env-file "$ENV_FILE" \\
-                    -e DATABASE_POOL_MAX=3 -e WORKER_EMAIL_CONCURRENCY=1 \\
-                    -e WORKER_NOTIFICATION_CONCURRENCY=1 -e WORKER_DELIVERY_CONCURRENCY=1 \\
-                    -e WORKER_FINANCIAL_CONCURRENCY=1 -e NODE_OPTIONS=--max-old-space-size=112 \\
-                    --no-healthcheck --log-opt max-size=10m --log-opt max-file=3 \\
+                  if sudo docker run -d --name "$WORKER_CONTAINER" --restart unless-stopped \
+                    --memory 256m --memory-swap 256m --cpus 0.35 --pids-limit 128 \
+                    --memory-reservation 160m --init --env-file "$ENV_FILE" \
+                    -e DATABASE_POOL_MAX=3 -e WORKER_EMAIL_CONCURRENCY=1 \
+                    -e WORKER_NOTIFICATION_CONCURRENCY=1 -e WORKER_DELIVERY_CONCURRENCY=1 \
+                    -e WORKER_FINANCIAL_CONCURRENCY=1 -e NODE_OPTIONS=--max-old-space-size=112 \
+                    --no-healthcheck --log-opt max-size=10m --log-opt max-file=3 \
                     "$WORKER_PREVIOUS" node dist/worker.js >/dev/null; then
                     WORKER_ROLLBACK_READY=0
                     for i in $(seq 1 30); do
-                      if sudo docker exec "$WORKER_CONTAINER" node -e 'const fs=require("node:fs");const ok=fs.readdirSync("/proc").some(p=>/^\\d+$/.test(p)&&(()=>{try{return fs.readFileSync("/proc/"+p+"/cmdline").toString().split("\\0").some(a=>a==="dist/worker.js"||a.endsWith("/dist/worker.js"))}catch{return false}})());process.exit(ok?0:1)' >/dev/null 2>&1; then
+                      if sudo docker exec "$WORKER_CONTAINER" node -e 'const fs=require("node:fs");const isPid=p=>p.length>0&&[...p].every(c=>c>="0"&&c<="9");const ok=fs.readdirSync("/proc").some(p=>isPid(p)&&(()=>{try{return fs.readFileSync("/proc/"+p+"/cmdline").toString().split(String.fromCharCode(0)).some(a=>a==="dist/worker.js"||a.endsWith("/dist/worker.js"))}catch{return false}})());process.exit(ok?0:1)' >/dev/null 2>&1; then
                         WORKER_ROLLBACK_READY=1
                         break
                       fi
