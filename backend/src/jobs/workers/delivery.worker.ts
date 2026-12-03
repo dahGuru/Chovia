@@ -16,7 +16,7 @@ export function createDeliveryWorker(): Worker | null {
 
   const worker = new Worker(QUEUE_NAMES.DELIVERY, processDeliveryJob, {
     connection: getWorkerConnection(),
-    concurrency: 3,
+    concurrency: env.WORKER_DELIVERY_CONCURRENCY,
   });
 
   worker.on("failed", (job, error) => {
