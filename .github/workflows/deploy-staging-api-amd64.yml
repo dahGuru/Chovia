@@ -130,22 +130,22 @@ jobs:
               exit 1
             fi
 
-            if docker inspect "$API_CONTAINER" >/dev/null 2>&1; then
-              API_PREVIOUS="$(docker inspect --format '{{.Config.Image}}' "$API_CONTAINER")"
-              [ "$(docker inspect --format '{{.State.Running}}' "$API_CONTAINER")" = "true" ] && API_WAS_RUNNING=1
+            if sudo docker inspect "$API_CONTAINER" >/dev/null 2>&1; then
+              API_PREVIOUS="$(sudo docker inspect --format '{{.Config.Image}}' "$API_CONTAINER")"
+              [ "$(sudo docker inspect --format '{{.State.Running}}' "$API_CONTAINER")" = "true" ] && API_WAS_RUNNING=1
             fi
-            if docker inspect "$WORKER_CONTAINER" >/dev/null 2>&1; then
-              WORKER_PREVIOUS="$(docker inspect --format '{{.Config.Image}}' "$WORKER_CONTAINER")"
-              [ "$(docker inspect --format '{{.State.Running}}' "$WORKER_CONTAINER")" = "true" ] && WORKER_WAS_RUNNING=1
+            if sudo docker inspect "$WORKER_CONTAINER" >/dev/null 2>&1; then
+              WORKER_PREVIOUS="$(sudo docker inspect --format '{{.Config.Image}}' "$WORKER_CONTAINER")"
+              [ "$(sudo docker inspect --format '{{.State.Running}}' "$WORKER_CONTAINER")" = "true" ] && WORKER_WAS_RUNNING=1
             fi
 
             rollback() {
               STATUS=$?
               if [ "$STATUS" -ne 0 ] && [ "$PROMOTED" -eq 1 ]; then
                 echo "Deployment failed; attempting to restore previous API/worker containers." >&2
-                docker rm -f "$API_CONTAINER" "$WORKER_CONTAINER" >/dev/null 2>&1 || true
+                sudo docker rm -f "$API_CONTAINER" "$WORKER_CONTAINER" >/dev/null 2>&1 || true
                 if [ -n "$API_PREVIOUS" ] && [ "$API_WAS_RUNNING" -eq 1 ]; then
-                  docker run -d --name "$API_CONTAINER" --restart unless-stopped \
+                  sudo docker run -d --name "$API_CONTAINER" --restart unless-stopped \
                     --memory 384m --memory-swap 384m --cpus 0.50 --pids-limit 128 \
                     --memory-reservation 256m --init --env-file "$ENV_FILE" \
                     -e DATABASE_POOL_MAX=3 -e NODE_OPTIONS=--max-old-space-size=160 \
@@ -153,7 +153,7 @@ jobs:
                     -p 127.0.0.1:4000:4000 "$API_PREVIOUS" >/dev/null || true
                 fi
                 if [ -n "$WORKER_PREVIOUS" ] && [ "$WORKER_WAS_RUNNING" -eq 1 ]; then
-                  docker run -d --name "$WORKER_CONTAINER" --restart unless-stopped \
+                  sudo docker run -d --name "$WORKER_CONTAINER" --restart unless-stopped \
                     --memory 256m --memory-swap 256m --cpus 0.35 --pids-limit 128 \
                     --memory-reservation 160m --init --env-file "$ENV_FILE" \
                     -e DATABASE_POOL_MAX=3 -e WORKER_EMAIL_CONCURRENCY=1 \
@@ -167,29 +167,29 @@ jobs:
             }
             trap rollback EXIT
 
-            printf '%s' "$GHCR_READ_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+            printf '%s' "$GHCR_READ_TOKEN" | sudo docker login ghcr.io -u "$GHCR_USER" --password-stdin
             unset GHCR_READ_TOKEN
-            docker pull "$IMAGE"
-            docker pull "$MIGRATOR_IMAGE"
+            sudo docker pull "$IMAGE"
+            sudo docker pull "$MIGRATOR_IMAGE"
 
             if [ "$RUN_MIGRATIONS" = "true" ]; then
               echo "Applying pending Prisma migrations using DIRECT_URL."
-              docker run --rm --memory 384m --memory-swap 384m --cpus 0.50 \
+              sudo docker run --rm --memory 384m --memory-swap 384m --cpus 0.50 \
                 --env-file "$ENV_FILE" -e DATABASE_URL -e DIRECT_URL \
                 "$MIGRATOR_IMAGE" pnpm exec prisma migrate deploy --schema database/prisma/schema.prisma
             else
               echo "Checking migration status; deployment stops if migrations are pending."
-              docker run --rm --memory 256m --memory-swap 256m --cpus 0.35 \
+              sudo docker run --rm --memory 256m --memory-swap 256m --cpus 0.35 \
                 --env-file "$ENV_FILE" -e DATABASE_URL -e DIRECT_URL \
                 "$MIGRATOR_IMAGE" pnpm exec prisma migrate status --schema database/prisma/schema.prisma
             fi
 
             # This 1 GB VM cannot safely run old and candidate API/worker pairs together.
             # Stop the previous pair only after image pulls and migration checks succeed.
-            docker rm -f "$API_CONTAINER" "$WORKER_CONTAINER" >/dev/null 2>&1 || true
+            sudo docker rm -f "$API_CONTAINER" "$WORKER_CONTAINER" >/dev/null 2>&1 || true
             PROMOTED=1
 
-            docker run -d --name "$API_CONTAINER" --restart unless-stopped \
+            sudo docker run -d --name "$API_CONTAINER" --restart unless-stopped \
               --memory 384m --memory-swap 384m --cpus 0.50 --pids-limit 128 \
               --memory-reservation 256m --init --env-file "$ENV_FILE" \
               -e DATABASE_POOL_MAX=3 -e NODE_OPTIONS=--max-old-space-size=160 \
@@ -198,7 +198,7 @@ jobs:
 
             API_READY=0
             for i in $(seq 1 30); do
-              if docker exec "$API_CONTAINER" wget -qO- http://127.0.0.1:4000/health/live >/dev/null 2>&1; then
+              if sudo docker exec "$API_CONTAINER" wget -qO- http://127.0.0.1:4000/health/live >/dev/null 2>&1; then
                 API_READY=1
                 break
               fi
@@ -206,11 +206,11 @@ jobs:
             done
             if [ "$API_READY" -ne 1 ]; then
               echo "ERROR: API liveness check failed." >&2
-              docker logs --tail 80 "$API_CONTAINER" || true
+              sudo docker logs --tail 80 "$API_CONTAINER" || true
               exit 1
             fi
 
-            docker run -d --name "$WORKER_CONTAINER" --restart unless-stopped \
+            sudo docker run -d --name "$WORKER_CONTAINER" --restart unless-stopped \
               --memory 256m --memory-swap 256m --cpus 0.35 --pids-limit 128 \
               --memory-reservation 160m --init --env-file "$ENV_FILE" \
               -e DATABASE_POOL_MAX=3 -e WORKER_EMAIL_CONCURRENCY=1 \
@@ -221,7 +221,7 @@ jobs:
 
             WORKER_READY=0
             for i in $(seq 1 30); do
-              if docker exec "$WORKER_CONTAINER" wget -qO- http://127.0.0.1:4001/health/ready >/dev/null 2>&1; then
+              if sudo docker exec "$WORKER_CONTAINER" wget -qO- http://127.0.0.1:4001/health/ready >/dev/null 2>&1; then
                 WORKER_READY=1
                 break
               fi
@@ -229,7 +229,7 @@ jobs:
             done
             if [ "$WORKER_READY" -ne 1 ]; then
               echo "ERROR: BullMQ worker readiness check failed." >&2
-              docker logs --tail 100 "$WORKER_CONTAINER" || true
+              sudo docker logs --tail 100 "$WORKER_CONTAINER" || true
               exit 1
             fi
 
@@ -243,7 +243,7 @@ jobs:
             done
             if [ "$API_READY" -ne 1 ]; then
               echo "ERROR: API dependency/worker readiness check failed." >&2
-              docker logs --tail 100 "$API_CONTAINER" || true
+              sudo docker logs --tail 100 "$API_CONTAINER" || true
               exit 1
             fi
 
