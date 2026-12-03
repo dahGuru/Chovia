@@ -117,7 +117,7 @@ jobs:
               --memory 600m --memory-swap 768m --cpus 0.75 \
               --env-file "$ENV_FILE" \
               -p 127.0.0.1:4001:4000 \
-              "$IMAGE"
+              "$IMAGE" >/dev/null
 
             READY=0
             for i in $(seq 1 30); do
@@ -129,15 +129,46 @@ jobs:
             done
 
             if [ "$READY" -ne 1 ]; then
-              echo "ERROR: Candidate API failed readiness check; preserving previous deployment." >&2
+              echo "ERROR: Candidate API failed readiness check; existing deployment remains untouched." >&2
               docker logs --tail 80 chovia-api-candidate || true
               docker rm -f chovia-api-candidate >/dev/null 2>&1 || true
               exit 1
             fi
 
+            docker rm -f chovia-api-candidate >/dev/null 2>&1 || true
             docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
-            docker rename chovia-api-candidate "$CONTAINER"
-            docker update --restart unless-stopped "$CONTAINER" >/dev/null
-            printf '%s\n' "$IMAGE_TAG" > "$DEPLOY_RECORD"
+            docker run -d --name "$CONTAINER" \
+              --restart unless-stopped \
+              --memory 600m --memory-swap 768m --cpus 0.75 \
+              --env-file "$ENV_FILE" \
+              -p 127.0.0.1:4000:4000 \
+              "$IMAGE" >/dev/null
+
+            READY=0
+            for i in $(seq 1 20); do
+              if curl -fsS --max-time 3 http://127.0.0.1:4000/health/ready >/dev/null; then
+                READY=1
+                break
+              fi
+              sleep 3
+            done
+
+            if [ "$READY" -ne 1 ]; then
+              echo "ERROR: Promoted API failed readiness check." >&2
+              docker logs --tail 80 "$CONTAINER" || true
+              docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
+              if [ -n "$PREVIOUS_IMAGE" ]; then
+                echo "Restoring previous API image." >&2
+                docker run -d --name "$CONTAINER" \
+                  --restart unless-stopped \
+                  --memory 600m --memory-swap 768m --cpus 0.75 \
+                  --env-file "$ENV_FILE" \
+                  -p 127.0.0.1:4000:4000 \
+                  "$PREVIOUS_IMAGE" >/dev/null
+              fi
+              exit 1
+            fi
+
+            printf '%s\\n' "$IMAGE_TAG" > "$DEPLOY_RECORD"
             chmod 600 "$DEPLOY_RECORD"
             echo "API-only staging deployment healthy: $IMAGE_TAG"
