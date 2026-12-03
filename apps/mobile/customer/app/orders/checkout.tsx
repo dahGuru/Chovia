@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
+  AppState,
   Linking,
   ScrollView,
   StyleSheet,
@@ -34,6 +35,10 @@ import {
 } from "../../hooks/useCustomerQueries";
 import { ApiClientError } from "../../services/api";
 import { locationService } from "../../services/locationService";
+import {
+  pendingCheckoutStorage,
+  type PendingCheckout,
+} from "../../services/pendingCheckoutStorage";
 import { useAuthStore } from "../../store/useAuthStore";
 import { useLocationStore } from "../../store/useLocationStore";
 import { COLORS } from "../../utils/theme";
@@ -67,18 +72,78 @@ export default function CustomerCheckoutScreen() {
   const [notes, setNotes] = useState("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [pendingPayment, setPendingPayment] = useState<{
+    userId: string;
     orderId: string;
     orderNumber: string;
-    reference: string;
-    authorizationUrl: string;
+    reference?: string;
+    authorizationUrl?: string;
     amountFormatted: string;
   } | null>(null);
+  const [restoringCheckout, setRestoringCheckout] = useState(true);
 
   const idempotencyKeyRef = useRef<string>(createIdempotencyKey());
+  const verificationInFlight = useRef(false);
 
   useEffect(() => {
-    void locationService.getMapConfig().then(setMapConfig).catch(() => undefined);
+    void locationService
+      .getMapConfig()
+      .then(setMapConfig)
+      .catch(() => undefined);
   }, []);
+
+  useEffect(() => {
+    let mounted = true;
+    void pendingCheckoutStorage
+      .get()
+      .then(async (stored) => {
+        if (!mounted) return;
+        if (stored && user?.id === stored.userId) {
+          setPendingPayment(stored);
+        } else if (stored) {
+          await pendingCheckoutStorage.clear();
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (mounted) setRestoringCheckout(false);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [user?.id]);
+
+  const startPayment = async (checkout: PendingCheckout) => {
+    try {
+      const paymentInit = await initializePayment.mutateAsync({ orderId: checkout.orderId });
+      const nextCheckout: PendingCheckout = {
+        ...checkout,
+        reference: paymentInit.reference,
+        authorizationUrl: paymentInit.authorizationUrl,
+        amountFormatted: paymentInit.amountFormatted,
+      };
+      setPendingPayment(nextCheckout);
+      try {
+        await pendingCheckoutStorage.set(nextCheckout);
+      } catch {
+        setErrorMsg(
+          "Payment started, but this device could not save recovery details. Keep this screen open until you verify payment.",
+        );
+      }
+      if (await Linking.canOpenURL(paymentInit.authorizationUrl)) {
+        await Linking.openURL(paymentInit.authorizationUrl);
+      } else {
+        setErrorMsg(
+          "Payment checkout could not be opened. Use Open Paystack Checkout to try again.",
+        );
+      }
+    } catch (err) {
+      setErrorMsg(
+        err instanceof ApiClientError
+          ? err.message
+          : "Payment could not be started. Your order is saved; retry payment or open its details.",
+      );
+    }
+  };
 
   const handlePlaceOrder = async () => {
     if (!activeAddress) {
@@ -97,38 +162,39 @@ export default function CustomerCheckoutScreen() {
         idempotencyKey: idempotencyKeyRef.current,
         notes: notes.trim() || undefined,
       });
-
-      const paymentInit = await initializePayment.mutateAsync({
-        orderId: order.id,
-      });
-
-      setPendingPayment({
+      const savedCheckout: PendingCheckout = {
+        userId: user?.id ?? order.customerId,
         orderId: order.id,
         orderNumber: order.orderNumber,
-        reference: paymentInit.reference,
-        authorizationUrl: paymentInit.authorizationUrl,
-        amountFormatted: paymentInit.amountFormatted,
-      });
-
-      const canOpen = await Linking.canOpenURL(paymentInit.authorizationUrl);
-      if (canOpen) {
-        await Linking.openURL(paymentInit.authorizationUrl);
+        amountFormatted: order.totalAmountFormatted,
+      };
+      setPendingPayment(savedCheckout);
+      try {
+        await pendingCheckoutStorage.set(savedCheckout);
+      } catch {
+        setErrorMsg(
+          "This device could not save payment recovery details. Keep this screen open until you verify payment.",
+        );
       }
+      await startPayment(savedCheckout);
     } catch (err) {
       setErrorMsg(
         err instanceof ApiClientError
           ? err.message
-          : "Checkout failed. Please review your details and try again."
+          : "Checkout failed. Please review your details and try again.",
       );
     }
   };
 
   const handleVerifyPayment = async () => {
-    if (!pendingPayment) return;
+    if (!pendingPayment?.reference || verificationInFlight.current) return;
+    verificationInFlight.current = true;
     setErrorMsg(null);
     try {
       const result = await verifyPayment.mutateAsync(pendingPayment.reference);
       if (result.status === "SUCCESS") {
+        await pendingCheckoutStorage.clear();
+        setPendingPayment(null);
         idempotencyKeyRef.current = createIdempotencyKey();
         router.replace({
           pathname: "/orders/success",
@@ -137,23 +203,68 @@ export default function CustomerCheckoutScreen() {
       } else if (result.status === "PENDING") {
         Alert.alert(
           "Payment still pending",
-          "Paystack has not confirmed this transaction yet. Complete payment in your browser and tap Verify again."
+          "Paystack has not confirmed this transaction yet. Complete payment in your browser and tap Verify again.",
         );
       } else {
         setErrorMsg(
-          `Payment ${result.status.toLowerCase()}. You can retry payment from your order details.`
+          `Payment ${result.status.toLowerCase()}. You can retry payment from your order details.`,
         );
       }
     } catch (err) {
       setErrorMsg(
         err instanceof ApiClientError
           ? err.message
-          : "Unable to verify payment status with server."
+          : "Unable to verify payment status with server.",
       );
+    } finally {
+      verificationInFlight.current = false;
     }
   };
 
-  if (loadingAddresses || loadingCart) {
+  useEffect(() => {
+    if (!pendingPayment?.reference) return;
+    let leftCheckout = false;
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state !== "active") {
+        leftCheckout = true;
+        return;
+      }
+      if (!leftCheckout || verificationInFlight.current) return;
+      leftCheckout = false;
+      void (async () => {
+        verificationInFlight.current = true;
+        try {
+          const result = await verifyPayment.mutateAsync(pendingPayment.reference!);
+          if (result.status === "SUCCESS") {
+            await pendingCheckoutStorage.clear();
+            setPendingPayment(null);
+            idempotencyKeyRef.current = createIdempotencyKey();
+            router.replace({
+              pathname: "/orders/success",
+              params: { orderId: pendingPayment.orderId },
+            });
+          } else if (result.status === "PENDING") {
+            setErrorMsg("Payment is still pending. You can verify again here when it completes.");
+          } else {
+            setErrorMsg(
+              `Payment ${result.status.toLowerCase()}. View the order for recovery options.`,
+            );
+          }
+        } catch (err) {
+          setErrorMsg(
+            err instanceof ApiClientError
+              ? err.message
+              : "Unable to verify payment status with server. Try again from this screen.",
+          );
+        } finally {
+          verificationInFlight.current = false;
+        }
+      })();
+    });
+    return () => subscription.remove();
+  }, [pendingPayment?.reference, pendingPayment?.orderId, verifyPayment.mutateAsync]);
+
+  if (loadingAddresses || loadingCart || restoringCheckout) {
     return (
       <SafeAreaView className="flex-1 bg-chovia-background">
         <ScreenHeader title="Checkout" />
@@ -172,15 +283,21 @@ export default function CustomerCheckoutScreen() {
               Order #{pendingPayment.orderNumber}
             </Text>
             <Text className="font-manrope text-[14px] leading-[21px] text-chovia-muted">
-              Complete your Paystack payment of{" "}
+              {pendingPayment.reference
+                ? "Complete your Paystack payment of "
+                : "Your order is saved. Start payment for "}
               <Text className="font-manrope-bold text-chovia-deep">
                 {pendingPayment.amountFormatted}
               </Text>{" "}
-              in your browser, then tap Verify Payment below so the server confirms your order.
+              {pendingPayment.reference
+                ? " in your browser, then verify the status here. CHOVIA confirms payment with the server."
+                : "."}
             </Text>
-            <Text className="font-manrope text-[12px] text-chovia-subtle">
-              Reference: {pendingPayment.reference}
-            </Text>
+            {pendingPayment.reference ? (
+              <Text className="font-manrope text-[12px] text-chovia-subtle">
+                Reference: {pendingPayment.reference}
+              </Text>
+            ) : null}
 
             {errorMsg && (
               <View className="rounded-[12px] border border-red-200 bg-red-50 p-3">
@@ -188,16 +305,26 @@ export default function CustomerCheckoutScreen() {
               </View>
             )}
 
-            <Button
-              label="Verify Payment Status"
-              onPress={() => void handleVerifyPayment()}
-              loading={verifyPayment.isPending}
-            />
-            <Button
-              label="Open Paystack Checkout Again"
-              variant="secondary"
-              onPress={() => void Linking.openURL(pendingPayment.authorizationUrl)}
-            />
+            {pendingPayment.reference ? (
+              <Button
+                label="Verify Payment Status"
+                onPress={() => void handleVerifyPayment()}
+                loading={verifyPayment.isPending}
+              />
+            ) : (
+              <Button
+                label="Start Payment"
+                onPress={() => void startPayment(pendingPayment)}
+                loading={initializePayment.isPending}
+              />
+            )}
+            {pendingPayment.authorizationUrl ? (
+              <Button
+                label="Open Paystack Checkout Again"
+                variant="secondary"
+                onPress={() => void Linking.openURL(pendingPayment.authorizationUrl!)}
+              />
+            ) : null}
             <Button
               label="View Order Details"
               variant="text"

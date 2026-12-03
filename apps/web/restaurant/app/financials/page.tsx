@@ -3,6 +3,7 @@
 import { useState } from "react";
 import {
   AlertIcon,
+  Button,
   Card,
   CardContent,
   CardDescription,
@@ -11,6 +12,7 @@ import {
   DataTable,
   ErrorState,
   LoadingSpinner,
+  Modal,
   PageHeader,
   Pagination,
   StatCard,
@@ -25,8 +27,11 @@ import {
 import { RestaurantShell } from "../../components/RestaurantShell";
 import {
   useActiveRestaurant,
+  useRestaurantBankAccounts,
   useRestaurantMetrics,
   useRestaurantOrders,
+  useRestaurantSettlementDetail,
+  useRestaurantSettlements,
 } from "../../hooks/useRestaurantQueries";
 import type { OrderDto } from "../../types/restaurant-portal";
 
@@ -34,6 +39,11 @@ export default function FinancialsPage() {
   const { activeRestaurant } = useActiveRestaurant();
   const restaurantId = activeRestaurant?.id ?? "";
   const [page, setPage] = useState(1);
+  const [selectedSettlementId, setSelectedSettlementId] = useState<string | null>(null);
+
+  const settlementsQuery = useRestaurantSettlements(restaurantId, 1);
+  const settlementDetailQuery = useRestaurantSettlementDetail(restaurantId, selectedSettlementId);
+  const bankAccountsQuery = useRestaurantBankAccounts(restaurantId);
 
   const {
     data: metrics,
@@ -50,7 +60,7 @@ export default function FinancialsPage() {
       page,
       limit: 15,
     },
-    Boolean(restaurantId)
+    Boolean(restaurantId),
   );
 
   const columns: TableColumn<OrderDto>[] = [
@@ -73,11 +83,13 @@ export default function FinancialsPage() {
       key: "gross",
       header: "Gross Subtotal",
       align: "right",
-      render: (row) => <span className="font-semibold text-[#0D2621]">{row.subtotalFormatted}</span>,
+      render: (row) => (
+        <span className="font-semibold text-[#0D2621]">{row.subtotalFormatted}</span>
+      ),
     },
     {
       key: "commission",
-      header: "Restaurant Commission (15%)",
+      header: "Recorded Platform Commission",
       align: "right",
       render: (row) => (
         <span className="text-red-600 font-medium">
@@ -97,7 +109,7 @@ export default function FinancialsPage() {
     },
     {
       key: "net",
-      header: "Estimated Net",
+      header: "Est. After Commission*",
       align: "right",
       render: (row) => {
         const net = Math.max(0, row.subtotalMinor - (row.restaurantCommissionMinor ?? 0));
@@ -110,7 +122,7 @@ export default function FinancialsPage() {
     <RestaurantShell>
       <PageHeader
         title="Financial Summary"
-        description="Delivered order subtotals, recorded platform commissions, and refund deductions."
+        description="Delivered order subtotals, recorded platform commissions, and refunds shown separately."
         breadcrumbs={[{ label: "Overview", href: "/" }, { label: "Financials" }]}
       />
 
@@ -150,16 +162,18 @@ export default function FinancialsPage() {
               accent="green"
             />
             <StatCard
-              label="Restaurant Commission (15%)"
+              label="Recorded Platform Commission"
               value={formatNairaFromMinor(metrics.financialSummary.totalCommissionMinor)}
-              hint="Recorded commission deductions"
+              hint="Commission snapshots on delivered orders"
               icon={<WalletIcon size={20} />}
               accent="warning"
             />
             <StatCard
-              label="Estimated Net (Before Payouts)"
-              value={formatNairaFromMinor(metrics.financialSummary.estimatedNetAfterCommissionMinor)}
-              hint={`Refunds recorded: ${formatNairaFromMinor(metrics.financialSummary.totalRefundedMinor)}`}
+              label="Estimated After Commission"
+              value={formatNairaFromMinor(
+                metrics.financialSummary.estimatedNetAfterCommissionMinor,
+              )}
+              hint={`Before refund allocation and payouts · Refunds recorded: ${formatNairaFromMinor(metrics.financialSummary.totalRefundedMinor)}`}
               icon={<WalletIcon size={20} />}
               accent="gold"
             />
@@ -170,7 +184,8 @@ export default function FinancialsPage() {
               <div>
                 <CardTitle>Delivered Orders Financial Breakdown</CardTitle>
                 <CardDescription>
-                  Server-calculated menu subtotals and recorded commission snapshots per order.
+                  Estimates subtract the recorded commission only. Refund allocation and bank
+                  settlements are not reflected in this figure.
                 </CardDescription>
               </div>
             </CardHeader>
@@ -184,19 +199,30 @@ export default function FinancialsPage() {
                     data={deliveredOrders?.items ?? []}
                     rowKey={(r) => r.id}
                     mobileCardRender={(row) => {
-                      const net = Math.max(0, row.subtotalMinor - (row.restaurantCommissionMinor ?? 0));
+                      const net = Math.max(
+                        0,
+                        row.subtotalMinor - (row.restaurantCommissionMinor ?? 0),
+                      );
                       return (
                         <div className="space-y-2">
                           <div className="flex items-center justify-between gap-2">
                             <div>
-                              <p className="chovia-tabular text-sm font-bold text-[#0D2621]">#{row.orderNumber}</p>
-                              <p className="text-xs text-[#64786E]">{formatDateTime(row.createdAt)}</p>
+                              <p className="chovia-tabular text-sm font-bold text-[#0D2621]">
+                                #{row.orderNumber}
+                              </p>
+                              <p className="text-xs text-[#64786E]">
+                                {formatDateTime(row.createdAt)}
+                              </p>
                             </div>
                             <StatusBadge status={row.paymentStatus ?? "SUCCESS"} />
                           </div>
                           <div className="flex items-center justify-between border-t border-[#E2EBE6] pt-2 text-xs">
-                            <span className="text-[#52665F]">Subtotal: {row.subtotalFormatted}</span>
-                            <span className="chovia-tabular font-bold text-[#235347]">Net: {formatNairaFromMinor(net)}</span>
+                            <span className="text-[#52665F]">
+                              Subtotal: {row.subtotalFormatted}
+                            </span>
+                            <span className="chovia-tabular font-bold text-[#235347]">
+                              Before refunds: {formatNairaFromMinor(net)}
+                            </span>
                           </div>
                         </div>
                       );
@@ -217,8 +243,110 @@ export default function FinancialsPage() {
               )}
             </CardContent>
           </Card>
+
+          <Card>
+            <CardHeader>
+              <div>
+                <CardTitle>Weekly Settlement Statements</CardTitle>
+                <CardDescription>
+                  Orders clear a 7-calendar-day reconciliation hold before appearing on a weekly
+                  settlement statement. Payouts require manual admin approval.
+                </CardDescription>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {bankAccountsQuery.data && bankAccountsQuery.data.length > 0 && (
+                <div className="rounded-xl border border-[#E2EBE6] bg-[#F8FAF9] p-3 text-xs text-[#0D2621]">
+                  <p className="font-bold">Settlement Bank Accounts</p>
+                  {bankAccountsQuery.data.map((acc) => (
+                    <p key={acc.id} className="mt-1 text-[#52665F]">
+                      {acc.bankName} · {acc.accountNumber} ({acc.accountName ?? "Pending"}) —{" "}
+                      <strong>{acc.status}</strong>
+                    </p>
+                  ))}
+                </div>
+              )}
+
+              {settlementsQuery.isLoading ? (
+                <TableSkeleton rows={3} />
+              ) : (settlementsQuery.data?.items?.length ?? 0) === 0 ? (
+                <p className="text-xs text-[#64786E]">
+                  No weekly settlement statements generated yet.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {(settlementsQuery.data?.items ?? []).map((stl) => (
+                    <div
+                      key={stl.id}
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E2EBE6] p-3 text-xs"
+                    >
+                      <div>
+                        <p className="font-bold text-[#0D2621]">
+                          {stl.periodStart} → {stl.periodEnd}
+                        </p>
+                        <p className="text-[#64786E]">
+                          Gross {formatNairaFromMinor(stl.grossMinor)} · Commission{" "}
+                          {formatNairaFromMinor(stl.commissionMinor)} · {stl.lineCount ?? 0} orders
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <span className="font-bold text-[#235347]">
+                          Net {formatNairaFromMinor(stl.netPayableMinor)}
+                        </span>
+                        <StatusBadge status={stl.status} />
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => setSelectedSettlementId(stl.id)}
+                        >
+                          Details
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
         </div>
       ) : null}
+
+      <Modal
+        open={Boolean(selectedSettlementId)}
+        onClose={() => setSelectedSettlementId(null)}
+        title="Settlement Statement Details"
+        description={
+          settlementDetailQuery.data
+            ? `${settlementDetailQuery.data.periodStart} → ${settlementDetailQuery.data.periodEnd} · Status: ${settlementDetailQuery.data.status}`
+            : undefined
+        }
+      >
+        {settlementDetailQuery.isLoading ? (
+          <LoadingSpinner label="Loading settlement lines..." />
+        ) : settlementDetailQuery.data ? (
+          <div className="space-y-3 text-xs text-[#0D2621]">
+            <p>
+              Net Payable:{" "}
+              <strong>{formatNairaFromMinor(settlementDetailQuery.data.netPayableMinor)}</strong>
+              {settlementDetailQuery.data.payoutReference
+                ? ` · Ref: ${settlementDetailQuery.data.payoutReference}`
+                : ""}
+            </p>
+            <div className="max-h-64 space-y-1.5 overflow-y-auto border-t border-[#E2EBE6] pt-2">
+              {(settlementDetailQuery.data.lines ?? []).map((line) => (
+                <div key={line.id} className="flex items-center justify-between">
+                  <span>Order #{line.orderNumber ?? line.orderId}</span>
+                  <span>
+                    Gross {formatNairaFromMinor(line.grossMinor)} − Comm{" "}
+                    {formatNairaFromMinor(line.commissionMinor)} ={" "}
+                    <strong>{formatNairaFromMinor(line.netPayableMinor)}</strong>
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : null}
+      </Modal>
     </RestaurantShell>
   );
 }

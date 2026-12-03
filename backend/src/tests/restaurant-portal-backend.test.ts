@@ -8,6 +8,7 @@ import { restaurantStaffService } from "../modules/restaurant-staff/restaurant-s
 import { taxonomyService } from "../modules/taxonomy/taxonomy.service.js";
 import { ordersService } from "../modules/orders/orders.service.js";
 import { paymentsService } from "../modules/payments/payments.service.js";
+import { ledgerService } from "../modules/ledger/ledger.service.js";
 import { outboxDispatcher } from "../jobs/outbox/outbox.dispatcher.js";
 import { BadRequestError, ForbiddenError, NotFoundError } from "../common/errors/api-error.js";
 
@@ -55,13 +56,13 @@ describe("Restaurant Portal Backend Extensions (Subphase B1)", () => {
       await expect(
         restaurantsService.updateAvailability(restaurantId, "RESTAURANT_STAFF", {
           availability: "OPEN",
-        })
+        }),
       ).rejects.toThrow(BadRequestError);
 
       await expect(
         restaurantsService.updateAvailability(restaurantId, "RESTAURANT_STAFF", {
           availability: "SUSPENDED",
-        })
+        }),
       ).rejects.toThrow(ForbiddenError);
     });
 
@@ -97,10 +98,14 @@ describe("Restaurant Portal Backend Extensions (Subphase B1)", () => {
         updatedAt: now,
       } as any);
 
-      const updated = await restaurantsService.updateAvailability(restaurantId, "RESTAURANT_STAFF", {
-        availability: "OPEN",
-        manualClosure: false,
-      });
+      const updated = await restaurantsService.updateAvailability(
+        restaurantId,
+        "RESTAURANT_STAFF",
+        {
+          availability: "OPEN",
+          manualClosure: false,
+        },
+      );
 
       expect(updated.availability).toBe("OPEN");
     });
@@ -137,7 +142,7 @@ describe("Restaurant Portal Backend Extensions (Subphase B1)", () => {
 
       const upsertMock = vi.fn().mockResolvedValue({});
       vi.spyOn(prisma, "$transaction").mockImplementation(async (cb: any) =>
-        cb({ operatingHours: { upsert: upsertMock } })
+        cb({ operatingHours: { upsert: upsertMock } }),
       );
 
       await restaurantsService.upsertOperatingHours(restaurantId, {
@@ -183,7 +188,9 @@ describe("Restaurant Portal Backend Extensions (Subphase B1)", () => {
       expect(metrics.financialSummary.totalCommissionMinor).toBe(180000);
       expect(metrics.financialSummary.estimatedNetAfterCommissionMinor).toBe(1020000);
       expect(metrics.financialSummary.totalRefundedMinor).toBe(50000);
-      expect(metrics.financialSummary.disclaimer).toContain("Does not represent confirmed bank payout settlements");
+      expect(metrics.financialSummary.disclaimer).toContain(
+        "Does not represent confirmed bank payout settlements",
+      );
       expect(metrics.dailyTrend).toHaveLength(7);
     });
   });
@@ -213,7 +220,7 @@ describe("Restaurant Portal Backend Extensions (Subphase B1)", () => {
           priceMinor: 350000,
           maxQuantity: 10,
           availability: "AVAILABLE",
-        })
+        }),
       ).rejects.toThrow(BadRequestError);
     });
 
@@ -232,7 +239,7 @@ describe("Restaurant Portal Backend Extensions (Subphase B1)", () => {
       await expect(
         menuService.updateMenuItem(restaurantId, itemId, {
           categoryId: foreignCatId,
-        })
+        }),
       ).rejects.toThrow(NotFoundError);
     });
   });
@@ -283,7 +290,7 @@ describe("Restaurant Portal Backend Extensions (Subphase B1)", () => {
         revokedAt: null,
       } as any);
       await expect(restaurantStaffService.revokeInvitation(restaurantId, "inv-3")).rejects.toThrow(
-        BadRequestError
+        BadRequestError,
       );
 
       vi.spyOn(prisma.staffInvitation, "findUnique").mockResolvedValue({
@@ -308,7 +315,7 @@ describe("Restaurant Portal Backend Extensions (Subphase B1)", () => {
       vi.spyOn(prisma.restaurantStaffMembership, "count").mockResolvedValue(1);
 
       await expect(restaurantStaffService.revokeMembership(restaurantId, "mem-1")).rejects.toThrow(
-        BadRequestError
+        BadRequestError,
       );
     });
   });
@@ -402,7 +409,7 @@ describe("Restaurant Portal Backend Extensions (Subphase B1)", () => {
           notification: {
             createMany: createManyNotifs,
           },
-        })
+        }),
       );
 
       await ordersService.cancelOrder(customerUserId, "CUSTOMER", orderId, {
@@ -416,11 +423,12 @@ describe("Restaurant Portal Backend Extensions (Subphase B1)", () => {
               type: "ORDER_CANCELLED",
             }),
           ],
-        })
+        }),
       );
 
       // Verify NEW_ORDER notification in processPaymentSuccess
       const payCreateManyNotifs = vi.fn().mockResolvedValue({ count: 1 });
+      vi.spyOn(ledgerService, "post").mockResolvedValue({ id: "ledger-test", status: "POSTED" });
       vi.spyOn(prisma, "$transaction").mockImplementation(async (cb: any) =>
         cb({
           payment: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
@@ -430,7 +438,11 @@ describe("Restaurant Portal Backend Extensions (Subphase B1)", () => {
               orderNumber: "CHV-901",
               restaurantId,
               status: "PENDING_PAYMENT",
+              totalAmount: "6000.00",
+              subtotal: "5500.00",
+              platformFee: "0.00",
               deliveryFee: "500.00",
+              restaurantCommission: "500.00",
               deliveryCommission: "100.00",
               deliveryDistanceKm: 2,
               customer: { userId: customerUserId },
@@ -447,7 +459,7 @@ describe("Restaurant Portal Backend Extensions (Subphase B1)", () => {
           notification: {
             createMany: payCreateManyNotifs,
           },
-        })
+        }),
       );
 
       await (paymentsService as any).processPaymentSuccess("pay-1", orderId, {
@@ -462,7 +474,7 @@ describe("Restaurant Portal Backend Extensions (Subphase B1)", () => {
               type: "NEW_ORDER",
             }),
           ],
-        })
+        }),
       );
     });
   });

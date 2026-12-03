@@ -20,6 +20,8 @@ const BASE_PROD_ENV = {
   OTP_HMAC_SECRET: "prod_otp_hmac_secret_key_that_is_at_least_32_characters",
   KYC_ENCRYPTION_KEY: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
   CORS_ORIGIN: "https://app.chovia.ng",
+  FRONTEND_URL: "https://app.chovia.ng",
+  RESTAURANT_PORTAL_URL: "https://restaurant.chovia.ng",
   MOCK_INTEGRATIONS: "false",
   PAYSTACK_SECRET_KEY: "sk_live_prod1234567890",
   PAYSTACK_WEBHOOK_SECRET: "whsec_prod1234567890",

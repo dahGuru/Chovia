@@ -86,7 +86,10 @@ export default function HomePage() {
             />
           </a>
 
-          <nav aria-label="Primary" className="hidden items-center gap-7 text-sm font-semibold text-[#52665F] md:flex">
+          <nav
+            aria-label="Primary"
+            className="hidden items-center gap-7 text-sm font-semibold text-[#52665F] md:flex"
+          >
             <a href="#ecosystem" className="transition-colors hover:text-[#235347]">
               Platform
             </a>
@@ -133,7 +136,9 @@ export default function HomePage() {
               </h1>
 
               <p className="mt-5 max-w-2xl text-base leading-relaxed text-[#52665F] sm:text-lg">
-                CHOVIA brings customers, local restaurants, and KYC-verified riders into one unified food-delivery ecosystem—from crisp menu discovery and instant kitchen dispatch to transparent Naira checkout.
+                CHOVIA brings customers, local restaurants, and KYC-verified riders into one unified
+                food-delivery ecosystem—from crisp menu discovery and instant kitchen dispatch to
+                transparent Naira checkout.
               </p>
 
               <div className="mt-8 flex flex-wrap items-center gap-3.5">
@@ -167,7 +172,9 @@ export default function HomePage() {
                 <div className="mt-5 space-y-3.5">
                   <div className="rounded-2xl border border-white/10 bg-white/6 p-4">
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold text-[#A8C0B8]">1. Customer Checkout</span>
+                      <span className="text-xs font-semibold text-[#A8C0B8]">
+                        1. Customer Checkout
+                      </span>
                       <span className="rounded-full bg-[#235347] px-2.5 py-0.5 text-[11px] font-bold text-white">
                         CONFIRMED
                       </span>
@@ -179,7 +186,9 @@ export default function HomePage() {
 
                   <div className="rounded-2xl border border-white/10 bg-white/6 p-4">
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold text-[#A8C0B8]">2. Restaurant Portal</span>
+                      <span className="text-xs font-semibold text-[#A8C0B8]">
+                        2. Restaurant Portal
+                      </span>
                       <span className="rounded-full bg-[#D4AF37] px-2.5 py-0.5 text-[11px] font-bold text-[#0D2621]">
                         PREPARING
                       </span>
@@ -191,7 +200,9 @@ export default function HomePage() {
 
                   <div className="rounded-2xl border border-white/10 bg-white/6 p-4">
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold text-[#A8C0B8]">3. Verified Rider App</span>
+                      <span className="text-xs font-semibold text-[#A8C0B8]">
+                        3. Verified Rider App
+                      </span>
                       <span className="rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-[11px] font-bold text-emerald-300">
                         DELIVERED
                       </span>
@@ -216,7 +227,8 @@ export default function HomePage() {
               Purpose-built tools for every side of the order.
             </h2>
             <p className="mt-3 text-base leading-relaxed text-[#52665F]">
-              Every app in the CHOVIA platform shares live status, verified pricing rules, and clear accountability.
+              Every app in the CHOVIA platform shares live status, verified pricing rules, and clear
+              accountability.
             </p>
           </div>
 
@@ -244,7 +256,10 @@ export default function HomePage() {
                 <ul className="mt-6 space-y-2.5 border-t border-[#E2EBE6] pt-5 text-xs font-semibold text-[#0D2621]">
                   {pillar.points.map((point) => (
                     <li key={point} className="flex items-start gap-2.5">
-                      <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#235347]" aria-hidden="true" />
+                      <span
+                        className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#235347]"
+                        aria-hidden="true"
+                      />
                       <span className="leading-relaxed text-[#52665F]">{point}</span>
                     </li>
                   ))}
@@ -283,6 +298,77 @@ export default function HomePage() {
           </div>
         </section>
 
+        <section id="faq" className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-20 lg:px-8">
+          <div className="max-w-2xl">
+            <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#235347]">FAQs</p>
+            <h2 className="mt-2.5 text-3xl font-extrabold tracking-tight text-[#0D2621] sm:text-4xl">
+              A few things to know about CHOVIA.
+            </h2>
+          </div>
+          <div className="mt-8 divide-y divide-[#E2EBE6] border-y border-[#E2EBE6]">
+            <details className="group py-5">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-base font-bold text-[#0D2621]">
+                What is CHOVIA?
+                <span
+                  aria-hidden="true"
+                  className="text-[#235347] transition-transform group-open:rotate-45"
+                >
+                  +
+                </span>
+              </summary>
+              <p className="mt-3 max-w-3xl text-sm leading-relaxed text-[#52665F]">
+                CHOVIA connects customers, local restaurant teams, and delivery riders through a
+                shared food-ordering and fulfillment platform.
+              </p>
+            </details>
+            <details className="group py-5">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-base font-bold text-[#0D2621]">
+                How do restaurant teams handle an order?
+                <span
+                  aria-hidden="true"
+                  className="text-[#235347] transition-transform group-open:rotate-45"
+                >
+                  +
+                </span>
+              </summary>
+              <p className="mt-3 max-w-3xl text-sm leading-relaxed text-[#52665F]">
+                Paid orders appear in the restaurant order queue. A team member can accept an order,
+                prepare it, and mark it ready for rider dispatch.
+              </p>
+            </details>
+            <details className="group py-5">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-base font-bold text-[#0D2621]">
+                How does rider verification work?
+                <span
+                  aria-hidden="true"
+                  className="text-[#235347] transition-transform group-open:rotate-45"
+                >
+                  +
+                </span>
+              </summary>
+              <p className="mt-3 max-w-3xl text-sm leading-relaxed text-[#52665F]">
+                Rider identity documents are reviewed before rider availability is enabled. Delivery
+                status changes are recorded as the order moves through pickup and delivery.
+              </p>
+            </details>
+            <details className="group py-5">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-base font-bold text-[#0D2621]">
+                Where can I use CHOVIA?
+                <span
+                  aria-hidden="true"
+                  className="text-[#235347] transition-transform group-open:rotate-45"
+                >
+                  +
+                </span>
+              </summary>
+              <p className="mt-3 max-w-3xl text-sm leading-relaxed text-[#52665F]">
+                Restaurant and delivery availability depends on the service area shown in the
+                customer app. Check the app for current availability near you.
+              </p>
+            </details>
+          </div>
+        </section>
+
         {/* Partner CTA Band */}
         <section id="partner" className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-20 lg:px-8">
           <div className="relative overflow-hidden rounded-3xl bg-[#0D2621] px-6 py-12 text-white shadow-[0_20px_50px_-12px_rgba(13,38,33,0.28)] sm:px-12 sm:py-14">
@@ -299,15 +385,16 @@ export default function HomePage() {
                   Ready to bring your kitchen or delivery fleet onto CHOVIA?
                 </h2>
                 <p className="mt-3 text-sm leading-relaxed text-[#BFD6CE]">
-                  Restaurant partners onboard stores, menus, and staff directly through the CHOVIA Restaurant Portal with supervised launch approval.
+                  Restaurant onboarding and rider recruitment are not accepting public applications
+                  yet. Visit the partner information page for the launch status.
                 </p>
               </div>
               <div className="flex flex-wrap gap-3">
                 <a
-                  href="#ecosystem"
+                  href="/partners"
                   className="inline-flex items-center justify-center rounded-xl bg-[#D4AF37] px-5 py-3 text-sm font-bold text-[#0D2621] transition-colors hover:bg-[#c5a02c]"
                 >
-                  Review Platform Features
+                  Partner launch status
                 </a>
                 <a
                   href="#workflow"
@@ -334,7 +421,8 @@ export default function HomePage() {
               className="h-10 w-auto object-contain"
             />
             <p className="max-w-sm text-xs leading-relaxed text-[#A8C0B8]">
-              Connecting local kitchens, riders, and customers across the CHOVIA food-delivery platform.
+              Connecting local kitchens, riders, and customers across the CHOVIA food-delivery
+              platform.
             </p>
           </div>
 
@@ -350,6 +438,18 @@ export default function HomePage() {
             </a>
             <a href="#riders" className="hover:text-white">
               Riders
+            </a>
+            <a href="#faq" className="hover:text-white">
+              FAQs
+            </a>
+            <a href="/privacy" className="hover:text-white">
+              Privacy
+            </a>
+            <a href="/terms" className="hover:text-white">
+              Terms
+            </a>
+            <a href="/contact" className="hover:text-white">
+              Contact
             </a>
           </div>
         </div>

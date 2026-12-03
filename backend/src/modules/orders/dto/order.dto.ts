@@ -5,6 +5,8 @@ export const checkoutRequestSchema = z
     addressId: z.string().uuid("Invalid address ID"),
     idempotencyKey: z.string().optional(),
     notes: z.string().max(255).optional(),
+    couponCode: z.string().trim().min(3).max(40).optional(),
+    applyBonusMinor: z.number().int().positive().safe().optional(),
   })
   .strict();
 
@@ -97,6 +99,7 @@ export const orderResponseSchema = z
     totalAmountFormatted: z.string(),
     restaurantCommissionMinor: z.number().int().optional(),
     restaurantCommissionFormatted: z.string().optional(),
+    restaurantCommissionRateBps: z.number().int().min(0).max(10000).optional(),
     restaurantNetMinor: z.number().int().optional(),
     restaurantNetFormatted: z.string().optional(),
     deliveryCommissionMinor: z.number().int().optional(),

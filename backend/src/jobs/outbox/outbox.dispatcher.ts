@@ -1,7 +1,11 @@
 import crypto from "node:crypto";
 import { prisma } from "../../database/prisma.js";
 import { enqueuePushNotification, enqueueDeliveryTimeoutCheck } from "../queues/index.js";
-import type { SendPushNotificationJobData, CheckDeliveryTimeoutJobData } from "../types/jobs.types.js";
+import type {
+  SendPushNotificationJobData,
+  CheckDeliveryTimeoutJobData,
+} from "../types/jobs.types.js";
+import { dispatchRealtimeOutboxEvent } from "../../realtime/realtime.server.js";
 
 const MAX_OUTBOX_ATTEMPTS = 5;
 const DEFAULT_LEASE_DURATION_MS = 5 * 60 * 1000; // 5 minutes
@@ -109,6 +113,15 @@ export class OutboxDispatcher {
           case "DISPATCH_DELIVERY": {
             const payload = event.payload as unknown as CheckDeliveryTimeoutJobData;
             await enqueueDeliveryTimeoutCheck(payload, 0);
+            break;
+          }
+
+          case "REALTIME_EVENT": {
+            await dispatchRealtimeOutboxEvent({
+              id: event.id,
+              createdAt: event.createdAt,
+              payload: event.payload,
+            });
             break;
           }
 

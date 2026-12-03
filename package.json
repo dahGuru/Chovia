@@ -17,6 +17,7 @@
     "clean": "turbo run clean",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
+    "format:check:changed": "node scripts/format-changed.mjs",
     "e2e": "playwright test",
     "db:validate": "prisma validate --schema database/prisma/schema.prisma",
     "db:format": "prisma format --schema database/prisma/schema.prisma",

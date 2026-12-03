@@ -330,6 +330,19 @@ export function useRequestRefund() {
   });
 }
 
+export function useReconcilePayment() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: { paymentId: string; reason: string }) =>
+      adminService.reconcilePayment(payload.paymentId, payload.reason),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["admin", "payments"] });
+      void qc.invalidateQueries({ queryKey: ["admin", "orders"] });
+      void qc.invalidateQueries({ queryKey: ["admin", "auditLogs"] });
+    },
+  });
+}
+
 export function useAuditLogs(params: {
   entityType?: string;
   action?: string;
@@ -387,6 +400,213 @@ export function useRejectIdentityChangeRequest() {
       adminService.rejectIdentityChangeRequest(vars.requestId, vars.reason),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["admin", "identityChangeRequests"] });
+      void qc.invalidateQueries({ queryKey: ["admin", "auditLogs"] });
+    },
+  });
+}
+
+export function useUpdateDefaultCommissionRate() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { rateBps: number; idempotencyKey: string }) =>
+      adminService.updateDefaultCommissionRate(vars.rateBps, vars.idempotencyKey),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: adminQueryKeys.pricingConfigs });
+      void qc.invalidateQueries({ queryKey: ["admin", "auditLogs"] });
+    },
+  });
+}
+
+export function useUpdateRestaurantCommissionRate() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { restaurantId: string; rateBps: number; idempotencyKey: string }) =>
+      adminService.updateRestaurantCommissionRate(
+        vars.restaurantId,
+        vars.rateBps,
+        vars.idempotencyKey,
+      ),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: adminQueryKeys.pricingConfigs });
+      void qc.invalidateQueries({ queryKey: ["admin", "auditLogs"] });
+    },
+  });
+}
+
+export function useAdminSettlements(params: {
+  restaurantId?: string;
+  status?: string;
+  page?: number;
+  limit?: number;
+}) {
+  const enabled = useIsAdminReady();
+  return useQuery({
+    queryKey: ["admin", "settlements", params],
+    queryFn: () => adminService.listSettlements(params),
+    enabled,
+  });
+}
+
+export function useGenerateWeeklySettlements() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: {
+      periodStart: string;
+      periodEnd: string;
+      restaurantId?: string;
+      idempotencyKey: string;
+    }) =>
+      adminService.generateWeeklySettlements(
+        {
+          periodStart: vars.periodStart,
+          periodEnd: vars.periodEnd,
+          ...(vars.restaurantId ? { restaurantId: vars.restaurantId } : {}),
+        },
+        vars.idempotencyKey,
+      ),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["admin", "settlements"] });
+      void qc.invalidateQueries({ queryKey: ["admin", "auditLogs"] });
+    },
+  });
+}
+
+export function useSettlementAction() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (vars: {
+      action: "APPROVE" | "REJECT" | "PAYOUT" | "RECONCILE";
+      settlementId: string;
+      reason: string;
+      idempotencyKey?: string;
+    }) => {
+      if (vars.action === "APPROVE") {
+        return adminService.approveSettlement(vars.settlementId, vars.reason);
+      }
+      if (vars.action === "REJECT") {
+        return adminService.rejectSettlement(vars.settlementId, vars.reason);
+      }
+      if (vars.action === "RECONCILE") {
+        return adminService.reconcileSettlement(vars.settlementId, vars.reason);
+      }
+      return adminService.initiateSettlementPayout(
+        vars.settlementId,
+        vars.idempotencyKey ?? `stl-payout-${vars.settlementId}-${Date.now()}`,
+        vars.reason,
+      );
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["admin", "settlements"] });
+      void qc.invalidateQueries({ queryKey: ["admin", "auditLogs"] });
+    },
+  });
+}
+
+export function useAdminWalletRefunds(params: { status?: string; page?: number; limit?: number }) {
+  const enabled = useIsAdminReady();
+  return useQuery({
+    queryKey: ["admin", "walletRefunds", params],
+    queryFn: () => adminService.listWalletRefunds(params),
+    enabled,
+  });
+}
+
+export function useWalletRefundDecision() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: {
+      walletRefundId: string;
+      decision: "APPROVE" | "REJECT";
+      reason: string;
+    }) =>
+      vars.decision === "APPROVE"
+        ? adminService.approveWalletRefund(vars.walletRefundId, vars.reason)
+        : adminService.rejectWalletRefund(vars.walletRefundId, vars.reason),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["admin", "walletRefunds"] });
+      void qc.invalidateQueries({ queryKey: ["admin", "auditLogs"] });
+    },
+  });
+}
+
+export function useAdminBonuses(params: { status?: string; page?: number; limit?: number }) {
+  const enabled = useIsAdminReady();
+  return useQuery({
+    queryKey: ["admin", "bonuses", params],
+    queryFn: () => adminService.listBonuses(params),
+    enabled,
+  });
+}
+
+export function useIssueBonus() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: {
+      customerUserId: string;
+      amountMinor: number;
+      reason: string;
+      fundingClassification: "PLATFORM_BONUS" | "SERVICE_RECOVERY_NONWITHDRAWABLE" | "MARKETING_CAMPAIGN";
+      grantReference: string;
+      expiresAt: string;
+      idempotencyKey: string;
+    }) => {
+      const { idempotencyKey, ...payload } = vars;
+      return adminService.issueBonus(payload, idempotencyKey);
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["admin", "bonuses"] });
+      void qc.invalidateQueries({ queryKey: ["admin", "auditLogs"] });
+    },
+  });
+}
+
+export function useReverseBonus() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { bonusGrantId: string; reason: string }) =>
+      adminService.reverseBonus(vars.bonusGrantId, vars.reason),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["admin", "bonuses"] });
+      void qc.invalidateQueries({ queryKey: ["admin", "auditLogs"] });
+    },
+  });
+}
+
+export function useAdminCoupons() {
+  const enabled = useIsAdminReady();
+  return useQuery({
+    queryKey: ["admin", "coupons"],
+    queryFn: () => adminService.listCoupons(),
+    enabled,
+  });
+}
+
+export function useCreateCoupon() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: adminService.createCoupon,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["admin", "coupons"] });
+      void qc.invalidateQueries({ queryKey: ["admin", "auditLogs"] });
+    },
+  });
+}
+
+export function useRestoreCoupon() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: {
+      orderId: string;
+      triggerType: "APPROVED_REFUND" | "QUALIFYING_CANCELLATION";
+      reason: string;
+      idempotencyKey: string;
+    }) =>
+      adminService.restoreCoupon(
+        { orderId: vars.orderId, triggerType: vars.triggerType, reason: vars.reason },
+        vars.idempotencyKey,
+      ),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["admin", "coupons"] });
       void qc.invalidateQueries({ queryKey: ["admin", "auditLogs"] });
     },
   });

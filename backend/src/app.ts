@@ -36,9 +36,21 @@ import { adminRoutes } from "./modules/admin/admin.routes.js";
 import { favoritesRoutes } from "./modules/favorites/favorites.routes.js";
 import { taxonomyRoutes } from "./modules/taxonomy/taxonomy.routes.js";
 import { locationsRoutes } from "./modules/locations/locations.routes.js";
+import { walletRoutes } from "./modules/wallet/wallet.routes.js";
+import {
+  adminSettlementRoutes,
+  restaurantSettlementRoutes,
+} from "./modules/settlements/settlements.routes.js";
+import {
+  adminWalletRefundRoutes,
+  customerWalletRefundRoutes,
+} from "./modules/wallet-refunds/wallet-refunds.routes.js";
+import { adminBonusRoutes, customerBonusRoutes } from "./modules/bonuses/bonuses.routes.js";
+import { adminCouponRoutes } from "./modules/coupons/coupons.routes.js";
 
 export async function buildApp() {
   const app = Fastify({
+    trustProxy: env.TRUST_PROXY,
     logger: {
       level: env.NODE_ENV === "production" ? "info" : "debug",
     },
@@ -57,7 +69,9 @@ export async function buildApp() {
   });
 
   // 3. Core Security Plugins
-  const allowedOrigins = env.CORS_ORIGIN.split(",").map((o) => o.trim()).filter(Boolean);
+  const allowedOrigins = env.CORS_ORIGIN.split(",")
+    .map((o) => o.trim())
+    .filter(Boolean);
   await app.register(cors, {
     origin: (origin, cb) => {
       if (!origin) return cb(null, true);
@@ -138,7 +152,7 @@ export async function buildApp() {
           endpoint,
           issues,
         },
-        "Response schema serialization mismatch"
+        "Response schema serialization mismatch",
       );
 
       sentryService.captureException(error, {
@@ -208,7 +222,7 @@ export async function buildApp() {
         uptime: process.uptime(),
         timestamp: new Date().toISOString(),
       });
-    }
+    },
   );
 
   app.get(
@@ -247,7 +261,7 @@ export async function buildApp() {
         environment: env.NODE_ENV,
         timestamp: new Date().toISOString(),
       });
-    }
+    },
   );
 
   app.get(
@@ -279,7 +293,7 @@ export async function buildApp() {
         environment: env.NODE_ENV,
         timestamp: new Date().toISOString(),
       });
-    }
+    },
   );
 
   // 7. Register Domain Routes under /api/v1
@@ -288,21 +302,29 @@ export async function buildApp() {
       await v1.register(authRoutes, { prefix: "/auth" });
       await v1.register(usersRoutes, { prefix: "/users" });
       await v1.register(restaurantsRoutes, { prefix: "/restaurants" });
+      await v1.register(restaurantSettlementRoutes, { prefix: "/restaurants" });
       await v1.register(restaurantStaffRoutes, { prefix: "/staff" });
       await v1.register(menuRoutes);
       await v1.register(addressesRoutes, { prefix: "/addresses" });
       await v1.register(cartRoutes, { prefix: "/cart" });
       await v1.register(ordersRoutes, { prefix: "/orders" });
       await v1.register(paymentsRoutes, { prefix: "/payments" });
+      await v1.register(walletRoutes, { prefix: "/wallet" });
+      await v1.register(customerWalletRefundRoutes, { prefix: "/wallet" });
+      await v1.register(customerBonusRoutes, { prefix: "/wallet" });
       await v1.register(deliveryRoutes);
       await v1.register(notificationsRoutes, { prefix: "/notifications" });
       await v1.register(pricingRoutes, { prefix: "/pricing" });
       await v1.register(adminRoutes, { prefix: "/admin" });
+      await v1.register(adminSettlementRoutes, { prefix: "/admin/settlements" });
+      await v1.register(adminWalletRefundRoutes, { prefix: "/admin/wallet-refunds" });
+      await v1.register(adminBonusRoutes, { prefix: "/admin/bonuses" });
+      await v1.register(adminCouponRoutes, { prefix: "/admin/coupons" });
       await v1.register(favoritesRoutes, { prefix: "/favorites" });
       await v1.register(taxonomyRoutes);
       await v1.register(locationsRoutes, { prefix: "/locations" });
     },
-    { prefix: "/api/v1" }
+    { prefix: "/api/v1" },
   );
 
   return app;

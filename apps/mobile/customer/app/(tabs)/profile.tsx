@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Alert, Image, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { router } from "expo-router";
+import { router, type Href } from "expo-router";
 import {
   CardIcon,
   ChevronRightIcon,
@@ -124,9 +124,7 @@ export default function CustomerProfileScreen() {
             <View className="flex-1 flex-row items-center gap-3">
               <View className="h-16 w-16 overflow-hidden rounded-full bg-[#FFD5BE]">
                 <Image
-                  source={
-                    user.image && !avatarError ? { uri: user.image } : avatarCustomerImg
-                  }
+                  source={user.image && !avatarError ? { uri: user.image } : avatarCustomerImg}
                   onError={() => setAvatarError(true)}
                   className="h-full w-full"
                   resizeMode="cover"
@@ -220,14 +218,9 @@ export default function CustomerProfileScreen() {
           <View className="h-[1px] w-full bg-chovia-border" />
           <ProfileMenuRow
             icon={<CardIcon size={20} color={COLORS.deep} />}
-            title="Payment Methods"
-            subtitle="Paystack Checkout"
-            onPress={() =>
-              Alert.alert(
-                "Payment Methods",
-                "CHOVIA processes all payments securely per checkout session via Paystack."
-              )
-            }
+            title="Wallet & Refunds"
+            subtitle="Refund balance, bank accounts, withdrawals"
+            onPress={() => router.push("/profile/wallet" as Href)}
           />
         </View>
 

@@ -33,7 +33,7 @@ describe("CLI First-Admin Bootstrap Script", () => {
         email: "not-an-email",
         phone: "08031234567",
         password: "AdminPass123!",
-      })
+      }),
     ).toThrow(/valid administrator email/i);
 
     expect(() =>
@@ -42,7 +42,7 @@ describe("CLI First-Admin Bootstrap Script", () => {
         email: "admin@chovia.ng",
         phone: "12345",
         password: "AdminPass123!",
-      })
+      }),
     ).toThrow(/phone number/i);
 
     expect(() =>
@@ -51,7 +51,7 @@ describe("CLI First-Admin Bootstrap Script", () => {
         email: "admin@chovia.ng",
         phone: "+2348031234567",
         password: "weak",
-      })
+      }),
     ).toThrow(/at least 8 characters/i);
 
     expect(() =>
@@ -61,7 +61,7 @@ describe("CLI First-Admin Bootstrap Script", () => {
         phone: "+2348031234567",
         password: "AdminPass123!",
         confirmPassword: "DifferentPass123!",
-      })
+      }),
     ).toThrow(/do not match/i);
   });
 
@@ -72,7 +72,7 @@ describe("CLI First-Admin Bootstrap Script", () => {
       runBootstrapCli({
         askText: vi.fn(),
         askHidden: vi.fn(),
-      })
+      }),
     ).rejects.toThrow(/ADMIN account already exists/i);
   });
 
@@ -84,18 +84,15 @@ describe("CLI First-Admin Bootstrap Script", () => {
     vi.spyOn(prisma, "$transaction").mockImplementation(async (cb: any) =>
       cb({
         user: {
-          findFirst: vi
-            .fn()
-            .mockResolvedValueOnce(null)
-            .mockResolvedValueOnce({
-              id: "cust-1",
-              email: "existing@chovia.ng",
-              phone: "+2348099999999",
-            }),
+          findFirst: vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce({
+            id: "cust-1",
+            email: "existing@chovia.ng",
+            phone: "+2348099999999",
+          }),
           create: txUserCreate,
         },
         auditLog: { create: txAuditCreate },
-      })
+      }),
     );
 
     await expect(
@@ -105,7 +102,7 @@ describe("CLI First-Admin Bootstrap Script", () => {
         phone: "08031234567",
         password: "AdminPass123!",
         confirmPassword: "AdminPass123!",
-      })
+      }),
     ).rejects.toThrow(/already belongs to an existing account/i);
 
     expect(txUserCreate).not.toHaveBeenCalled();
@@ -116,7 +113,10 @@ describe("CLI First-Admin Bootstrap Script", () => {
     const now = new Date("2026-11-27T18:00:00.000Z");
     const createdId = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
 
-    vi.spyOn(prisma.user, "findFirst").mockResolvedValueOnce(null);
+    // runBootstrapCli and createFirstAdmin each perform an out-of-transaction
+    // ADMIN lookup. Keep every lookup mocked so this unit test cannot fall
+    // through to a developer database when the implementation adds a check.
+    vi.spyOn(prisma.user, "findFirst").mockResolvedValue(null);
     const hashSpy = vi.spyOn(passwordUtils, "hashPassword").mockResolvedValue("$2b$10$hashedvalue");
 
     const txUserCreate = vi.fn().mockResolvedValue({
@@ -140,7 +140,7 @@ describe("CLI First-Admin Bootstrap Script", () => {
           create: txUserCreate,
         },
         auditLog: { create: txAuditCreate },
-      })
+      }),
     );
 
     const askText = vi
@@ -168,7 +168,7 @@ describe("CLI First-Admin Bootstrap Script", () => {
           emailVerified: true,
           emailVerifiedAt: expect.any(Date),
         }),
-      })
+      }),
     );
 
     expect(txAuditCreate).toHaveBeenCalledWith(
@@ -185,7 +185,7 @@ describe("CLI First-Admin Bootstrap Script", () => {
           }),
           metadata: { source: "cli_bootstrap" },
         }),
-      })
+      }),
     );
 
     expect(result).toEqual({
@@ -207,7 +207,7 @@ describe("CLI First-Admin Bootstrap Script", () => {
     const fakeOutput = { isTTY: false } as unknown as NodeJS.WriteStream;
 
     await expect(readHiddenInput("Password: ", fakeInput, fakeOutput)).rejects.toThrow(
-      /Interactive TTY terminal is required/i
+      /Interactive TTY terminal is required/i,
     );
   });
 });

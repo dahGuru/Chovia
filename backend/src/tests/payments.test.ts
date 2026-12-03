@@ -5,12 +5,22 @@ import { PaystackService, paystackService } from "../integrations/paystack/payst
 import { paymentsService } from "../modules/payments/payments.service.js";
 import { prisma } from "../database/prisma.js";
 import { outboxDispatcher } from "../jobs/outbox/outbox.dispatcher.js";
-import { BadRequestError, ForbiddenError, NotFoundError, PaymentGatewayError } from "../common/errors/api-error.js";
+import { ledgerService } from "../modules/ledger/ledger.service.js";
+import {
+  BadRequestError,
+  ForbiddenError,
+  NotFoundError,
+  PaymentGatewayError,
+} from "../common/errors/api-error.js";
 
 describe("Paystack Payment Integration & Webhook Security", () => {
   const secretKey = "sk_test_mock_paystack_secret_key_123456";
-  const webhookSecret = "whsec_mock_paystack_webhook_secret_123456";
-  const paystack = new PaystackService({ secretKey, webhookSecret });
+  const webhookSecret = secretKey;
+  const paystack = new PaystackService({
+    secretKey,
+    isMock: true,
+    environment: "test",
+  });
 
   it("should verify valid HMAC-SHA512 webhook signature", () => {
     const rawBody = JSON.stringify({
@@ -23,10 +33,7 @@ describe("Paystack Payment Integration & Webhook Security", () => {
       },
     });
 
-    const validSignature = crypto
-      .createHmac("sha512", webhookSecret)
-      .update(rawBody)
-      .digest("hex");
+    const validSignature = crypto.createHmac("sha512", webhookSecret).update(rawBody).digest("hex");
 
     const isValid = paystack.verifyWebhookSignature(rawBody, validSignature);
     expect(isValid).toBe(true);
@@ -42,10 +49,7 @@ describe("Paystack Payment Integration & Webhook Security", () => {
       data: { reference: "CHV-PAY-123456", amount: 100 }, // Attacker changed amount
     });
 
-    const signature = crypto
-      .createHmac("sha512", webhookSecret)
-      .update(originalBody)
-      .digest("hex");
+    const signature = crypto.createHmac("sha512", webhookSecret).update(originalBody).digest("hex");
 
     const isValid = paystack.verifyWebhookSignature(tamperedBody, signature);
     expect(isValid).toBe(false);
@@ -90,6 +94,37 @@ describe("Paystack Payment Integration & Webhook Security", () => {
     }).toThrow(/live secret key/i);
   });
 
+  it("does not treat genuine test credentials as mock credentials", () => {
+    expect(
+      () =>
+        new PaystackService({
+          secretKey: "sk_test_1234567890abcdef1234567890abcdef",
+          environment: "test",
+          isMock: false,
+        }),
+    ).not.toThrow();
+  });
+
+  it("rejects mock mode in staging and live credentials in test", () => {
+    expect(
+      () =>
+        new PaystackService({
+          secretKey: "sk_test_1234567890abcdef1234567890abcdef",
+          environment: "staging",
+          isMock: true,
+        }),
+    ).toThrow(/Mock mode is forbidden in staging/);
+
+    expect(
+      () =>
+        new PaystackService({
+          secretKey: "sk_live_1234567890abcdef1234567890abcdef",
+          environment: "test",
+          isMock: false,
+        }),
+    ).toThrow(/Live credentials are forbidden in test/);
+  });
+
   it("should detect and reject transaction reference mismatch from provider", async () => {
     const customPaystack = new PaystackService({
       secretKey: "sk_test_mock_1234567890abcdef",
@@ -109,13 +144,13 @@ describe("Paystack Payment Integration & Webhook Security", () => {
             currency: "NGN",
           },
         }),
-        { status: 200, headers: { "Content-Type": "application/json" } }
+        { status: 200, headers: { "Content-Type": "application/json" } },
       );
     }) as typeof fetch;
 
     try {
       await expect(
-        customPaystack.verifyTransaction("REQUESTED-CHV-PAY-123", 500000)
+        customPaystack.verifyTransaction("REQUESTED-CHV-PAY-123", 500000),
       ).rejects.toThrow(/reference mismatch/i);
     } finally {
       globalThis.fetch = originalFetch;
@@ -141,14 +176,14 @@ describe("Paystack Payment Integration & Webhook Security", () => {
             // currency field is missing!
           },
         }),
-        { status: 200, headers: { "Content-Type": "application/json" } }
+        { status: 200, headers: { "Content-Type": "application/json" } },
       );
     }) as typeof fetch;
 
     try {
-      await expect(
-        customPaystack.verifyTransaction("CHV-PAY-NO-CURRENCY", 500000)
-      ).rejects.toThrow(PaymentGatewayError);
+      await expect(customPaystack.verifyTransaction("CHV-PAY-NO-CURRENCY", 500000)).rejects.toThrow(
+        PaymentGatewayError,
+      );
     } finally {
       globalThis.fetch = originalFetch;
     }
@@ -173,14 +208,14 @@ describe("Paystack Payment Integration & Webhook Security", () => {
             currency: "USD",
           },
         }),
-        { status: 200, headers: { "Content-Type": "application/json" } }
+        { status: 200, headers: { "Content-Type": "application/json" } },
       );
     }) as typeof fetch;
 
     try {
-      await expect(
-        customPaystack.verifyTransaction("CHV-PAY-USD", 500000)
-      ).rejects.toThrow(PaymentGatewayError);
+      await expect(customPaystack.verifyTransaction("CHV-PAY-USD", 500000)).rejects.toThrow(
+        PaymentGatewayError,
+      );
     } finally {
       globalThis.fetch = originalFetch;
     }
@@ -205,13 +240,13 @@ describe("Paystack Payment Integration & Webhook Security", () => {
             currency: "NGN",
           },
         }),
-        { status: 200, headers: { "Content-Type": "application/json" } }
+        { status: 200, headers: { "Content-Type": "application/json" } },
       );
     }) as typeof fetch;
 
     try {
       await expect(
-        customPaystack.verifyTransaction("CHV-PAY-AMOUNT-MISMATCH", 500000)
+        customPaystack.verifyTransaction("CHV-PAY-AMOUNT-MISMATCH", 500000),
       ).rejects.toThrow(/amount mismatch/i);
     } finally {
       globalThis.fetch = originalFetch;
@@ -237,14 +272,14 @@ describe("Paystack Payment Integration & Webhook Security", () => {
             currency: "NGN",
           },
         }),
-        { status: 200, headers: { "Content-Type": "application/json" } }
+        { status: 200, headers: { "Content-Type": "application/json" } },
       );
     }) as typeof fetch;
 
     try {
-      await expect(
-        customPaystack.verifyTransaction("CHV-PAY-NO-ID", 500000)
-      ).rejects.toThrow(PaymentGatewayError);
+      await expect(customPaystack.verifyTransaction("CHV-PAY-NO-ID", 500000)).rejects.toThrow(
+        PaymentGatewayError,
+      );
     } finally {
       globalThis.fetch = originalFetch;
     }
@@ -269,7 +304,7 @@ describe("Paystack Payment Integration & Webhook Security", () => {
             currency: "NGN",
           },
         }),
-        { status: 200, headers: { "Content-Type": "application/json" } }
+        { status: 200, headers: { "Content-Type": "application/json" } },
       );
     }) as typeof fetch;
 
@@ -300,7 +335,7 @@ describe("Paystack Payment Integration & Webhook Security", () => {
             reference: "CHV-PAY-INIT-MATCH",
           },
         }),
-        { status: 200, headers: { "Content-Type": "application/json" } }
+        { status: 200, headers: { "Content-Type": "application/json" } },
       );
     }) as typeof fetch;
 
@@ -323,7 +358,7 @@ describe("Paystack Payment Integration & Webhook Security", () => {
             reference: "DIFFERENT-REF-FROM-PROVIDER",
           },
         }),
-        { status: 200, headers: { "Content-Type": "application/json" } }
+        { status: 200, headers: { "Content-Type": "application/json" } },
       );
     }) as typeof fetch;
 
@@ -332,7 +367,7 @@ describe("Paystack Payment Integration & Webhook Security", () => {
         email: "customer@example.com",
         amountMinor: 250000,
         reference: "CHV-PAY-INIT-MATCH",
-      })
+      }),
     ).rejects.toThrow(/reference mismatch/i);
 
     // 3. Failure on HTTP 500 server error
@@ -345,7 +380,7 @@ describe("Paystack Payment Integration & Webhook Security", () => {
         email: "customer@example.com",
         amountMinor: 250000,
         reference: "CHV-PAY-INIT-MATCH",
-      })
+      }),
     ).rejects.toThrow(/initialization failed with status 500/i);
 
     globalThis.fetch = originalFetch;
@@ -363,9 +398,9 @@ describe("Paystack Payment Integration & Webhook Security", () => {
     }) as typeof fetch;
 
     try {
-      await expect(
-        customPaystack.verifyTransaction("CHV-PAY-502-OUTAGE", 100000)
-      ).rejects.toThrow(/service temporarily unavailable/i);
+      await expect(customPaystack.verifyTransaction("CHV-PAY-502-OUTAGE", 100000)).rejects.toThrow(
+        /service temporarily unavailable/i,
+      );
     } finally {
       globalThis.fetch = originalFetch;
     }
@@ -392,7 +427,7 @@ describe("Paystack Payment Integration & Webhook Security", () => {
             refunded_at: new Date().toISOString(),
           },
         }),
-        { status: 200, headers: { "Content-Type": "application/json" } }
+        { status: 200, headers: { "Content-Type": "application/json" } },
       );
     }) as typeof fetch;
 
@@ -415,7 +450,113 @@ describe("Paystack Payment Integration & Webhook Security", () => {
 
 describe("PaymentsService Workflow & State Machine", () => {
   beforeEach(() => {
+    vi.spyOn(ledgerService, "post").mockResolvedValue({ id: "ledger-test", status: "POSTED" });
     vi.spyOn(outboxDispatcher, "dispatchPendingEvents").mockResolvedValue(0);
+    // PaymentAttempt was added as the immutable provider-reference record. Bridge
+    // existing focused fixtures through their mocked Payment rows; never query a DB.
+    vi.spyOn(prisma.paymentAttempt, "findUnique").mockImplementation(async (args: any) => {
+      const payment = await prisma.payment.findUnique({
+        where: { providerReference: args.where.reference },
+      } as any);
+      if (!payment) return null as any;
+      return {
+        id: `${payment.id}-attempt`,
+        paymentId: payment.id,
+        reference: args.where.reference,
+        amount: payment.amount,
+        currency: payment.currency,
+        status: payment.status,
+        completedAt: payment.paidAt,
+        providerResponse: payment.providerResponse,
+        payment,
+      } as any;
+    });
+    vi.spyOn(prisma.paymentAttempt, "update").mockImplementation(async (args: any) => {
+      if (vi.isMockFunction(prisma.payment.update)) {
+        await prisma.payment.update({
+          where: { id: args.where.id.replace(/-attempt$/, "") },
+          data: args.data,
+        } as any);
+      }
+      return {} as any;
+    });
+    vi.spyOn(prisma.paymentAttempt, "count").mockResolvedValue(0);
+  });
+
+  it("creates a unique immutable attempt for each checkout retry without changing the payment reference", async () => {
+    const userFind = vi.spyOn(prisma.user, "findUnique").mockResolvedValue({
+      id: "usr_init",
+      email: "customer@example.test",
+    } as any);
+    const orderFind = vi.spyOn(prisma.order, "findUnique").mockResolvedValue({
+      id: "ord_init",
+      orderNumber: "CHV-100",
+      status: "PENDING_PAYMENT",
+      totalAmount: "75.00",
+      customer: { userId: "usr_init" },
+    } as any);
+    const references: string[] = [];
+    vi.spyOn(paystackService, "initializeTransaction").mockImplementation(async ({ reference }) => {
+      references.push(reference);
+      return {
+        authorizationUrl: `https://checkout.paystack.com/${reference}`,
+        accessCode: `access-${reference}`,
+        reference,
+      };
+    });
+    const paymentReferenceUpdates: Array<Record<string, unknown>> = [];
+    let attemptCount = 0;
+    const tx = {
+      $queryRaw: vi.fn(async () => []),
+      payment: {
+        upsert: vi.fn(
+          async ({
+            create,
+            update,
+          }: {
+            create: Record<string, unknown>;
+            update: Record<string, unknown>;
+          }) => {
+            paymentReferenceUpdates.push(update);
+            return { id: "pay_init", ...(attemptCount === 0 ? create : {}) };
+          },
+        ),
+      },
+      paymentAttempt: {
+        count: vi.fn(async () => attemptCount),
+        create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
+          attemptCount += 1;
+          return { id: `attempt-${attemptCount}`, ...data };
+        }),
+      },
+    };
+    const transactionSpy = vi
+      .spyOn(prisma, "$transaction")
+      .mockImplementation(async (callback) => callback(tx as any) as any);
+    vi.spyOn(prisma.paymentAttempt, "update").mockResolvedValue({} as any);
+
+    try {
+      const first = await paymentsService.initializePayment("usr_init", { orderId: "ord_init" });
+      const second = await paymentsService.initializePayment("usr_init", { orderId: "ord_init" });
+      expect(first.reference).not.toBe(second.reference);
+      expect(references).toEqual([first.reference, second.reference]);
+      expect(paymentReferenceUpdates[0]).toEqual({
+        amount: "75.00",
+        currency: "NGN",
+        status: "PENDING",
+      });
+      expect(paymentReferenceUpdates[1]).toEqual({
+        amount: "75.00",
+        currency: "NGN",
+        status: "PENDING",
+      });
+      expect(tx.paymentAttempt.create).toHaveBeenCalledTimes(2);
+      expect(transactionSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      userFind.mockRestore();
+      orderFind.mockRestore();
+      transactionSpy.mockRestore();
+    }
   });
   it("should reject verifyPayment when requesting user does not own the order", async () => {
     const findUniqueSpy = vi.spyOn(prisma.payment, "findUnique").mockResolvedValueOnce({
@@ -439,7 +580,7 @@ describe("PaymentsService Workflow & State Machine", () => {
 
     try {
       await expect(
-        paymentsService.verifyPayment("usr_unauthorized_attacker", "CHV-PAY-REF-1")
+        paymentsService.verifyPayment("usr_unauthorized_attacker", "CHV-PAY-REF-1"),
       ).rejects.toThrow(ForbiddenError);
     } finally {
       findUniqueSpy.mockRestore();
@@ -464,7 +605,9 @@ describe("PaymentsService Workflow & State Machine", () => {
       },
     };
 
-    const findUniqueSpy = vi.spyOn(prisma.payment, "findUnique").mockResolvedValueOnce(paymentRecord as any);
+    const findUniqueSpy = vi
+      .spyOn(prisma.payment, "findUnique")
+      .mockResolvedValueOnce(paymentRecord as any);
     const verifySpy = vi.spyOn(paystackService, "verifyTransaction").mockResolvedValueOnce({
       status: "success",
       amountMinor: 450000,
@@ -520,7 +663,7 @@ describe("PaymentsService Workflow & State Machine", () => {
             toStatus: "CANCELLED",
             reason: expect.stringContaining("terminal status"),
           }),
-        })
+        }),
       );
 
       // Verify payment was updated with reconciliation required
@@ -532,7 +675,7 @@ describe("PaymentsService Workflow & State Machine", () => {
               orderStatus: "CANCELLED",
             }),
           }),
-        })
+        }),
       );
     } finally {
       findUniqueSpy.mockRestore();
@@ -559,7 +702,9 @@ describe("PaymentsService Workflow & State Machine", () => {
       },
     };
 
-    const findUniqueSpy = vi.spyOn(prisma.payment, "findUnique").mockResolvedValueOnce(paymentRecord as any);
+    const findUniqueSpy = vi
+      .spyOn(prisma.payment, "findUnique")
+      .mockResolvedValueOnce(paymentRecord as any);
     const verifySpy = vi.spyOn(paystackService, "verifyTransaction").mockResolvedValueOnce({
       status: "success",
       amountMinor: 600000,
@@ -599,7 +744,7 @@ describe("PaymentsService Workflow & State Machine", () => {
           data: expect.objectContaining({
             reason: expect.stringContaining("refund"),
           }),
-        })
+        }),
       );
       expect(txPaymentUpdateSpy).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -609,7 +754,7 @@ describe("PaymentsService Workflow & State Machine", () => {
               refundStatus: "REFUNDED",
             }),
           }),
-        })
+        }),
       );
     } finally {
       findUniqueSpy.mockRestore();
@@ -631,13 +776,21 @@ describe("PaymentsService Workflow & State Machine", () => {
         id: "ord_ok",
         status: "PENDING_PAYMENT",
         orderNumber: "CHV-ORD-5555",
+        totalAmount: "3000.00",
+        subtotal: "2400.00",
+        platformFee: "100.00",
+        deliveryFee: "500.00",
+        restaurantCommission: "360.00",
+        deliveryCommission: "100.00",
         customer: { userId: "usr_cust_3" },
         restaurantId: "rest_1",
         refunds: [],
       },
     };
 
-    const findUniqueSpy = vi.spyOn(prisma.payment, "findUnique").mockResolvedValueOnce(paymentRecord as any);
+    const findUniqueSpy = vi
+      .spyOn(prisma.payment, "findUnique")
+      .mockResolvedValueOnce(paymentRecord as any);
     const verifySpy = vi.spyOn(paystackService, "verifyTransaction").mockResolvedValueOnce({
       status: "success",
       amountMinor: 300000,
@@ -687,7 +840,7 @@ describe("PaymentsService Workflow & State Machine", () => {
         expect.objectContaining({
           where: { id: "ord_ok" },
           data: { status: "CONFIRMED" },
-        })
+        }),
       );
 
       // Verify delivery created with PENDING status (NOT READY!)
@@ -697,7 +850,7 @@ describe("PaymentsService Workflow & State Machine", () => {
             orderId: "ord_ok",
             status: "PENDING",
           }),
-        })
+        }),
       );
 
       // Verify transactional OutboxEvent created for ORDER_CONFIRMED_NOTIFICATION
@@ -709,7 +862,7 @@ describe("PaymentsService Workflow & State Machine", () => {
             aggregateId: "ord_ok",
             status: "PENDING",
           }),
-        })
+        }),
       );
     } finally {
       findUniqueSpy.mockRestore();
@@ -725,9 +878,9 @@ describe("PaymentsService Workflow & State Machine", () => {
         order: { findUnique: vi.fn().mockResolvedValue(null) },
       });
     });
-    await expect(
-      paymentsService.requestRefund("admin_1", "non_existent_order")
-    ).rejects.toThrow(NotFoundError);
+    await expect(paymentsService.requestRefund("admin_1", "non_existent_order")).rejects.toThrow(
+      NotFoundError,
+    );
     txSpy1.mockRestore();
 
     // 2. Order not successfully paid
@@ -742,9 +895,9 @@ describe("PaymentsService Workflow & State Machine", () => {
         },
       });
     });
-    await expect(
-      paymentsService.requestRefund("admin_1", "ord_unpaid")
-    ).rejects.toThrow(BadRequestError);
+    await expect(paymentsService.requestRefund("admin_1", "ord_unpaid")).rejects.toThrow(
+      BadRequestError,
+    );
     txSpy2.mockRestore();
 
     // 3. Order already fully refunded
@@ -759,9 +912,9 @@ describe("PaymentsService Workflow & State Machine", () => {
         },
       });
     });
-    await expect(
-      paymentsService.requestRefund("admin_1", "ord_already_refunded")
-    ).rejects.toThrow(/already been fully refunded/i);
+    await expect(paymentsService.requestRefund("admin_1", "ord_already_refunded")).rejects.toThrow(
+      /already been fully refunded/i,
+    );
     txSpy3.mockRestore();
 
     // 4. Refund amount exceeds remaining refundable amount
@@ -777,7 +930,7 @@ describe("PaymentsService Workflow & State Machine", () => {
       });
     });
     await expect(
-      paymentsService.requestRefund("admin_1", "ord_excess", 6000) // 6000 > 5000
+      paymentsService.requestRefund("admin_1", "ord_excess", 6000), // 6000 > 5000
     ).rejects.toThrow(/cannot exceed remaining refundable amount/i);
     txSpy4.mockRestore();
   });
@@ -835,9 +988,11 @@ describe("PaymentsService Workflow & State Machine", () => {
       completedAt: new Date(),
     } as any);
 
-    const findManyRefundsSpy = vi.spyOn(prisma.refund, "findMany").mockResolvedValueOnce([
-      { id: "ref_created_1", orderId: "ord_to_refund", amount: "100.00", status: "REFUNDED" },
-    ] as any);
+    const findManyRefundsSpy = vi
+      .spyOn(prisma.refund, "findMany")
+      .mockResolvedValueOnce([
+        { id: "ref_created_1", orderId: "ord_to_refund", amount: "100.00", status: "REFUNDED" },
+      ] as any);
     const orderUpdateSpy = vi.spyOn(prisma.order, "update").mockResolvedValueOnce({} as any);
 
     try {
@@ -845,7 +1000,7 @@ describe("PaymentsService Workflow & State Machine", () => {
         "admin_user_1",
         "ord_to_refund",
         10000,
-        "Customer cancellation"
+        "Customer cancellation",
       );
 
       expect(result.status).toBe("REFUNDED");
@@ -854,13 +1009,13 @@ describe("PaymentsService Workflow & State Machine", () => {
         expect.objectContaining({
           transactionReferenceOrId: "CHV-PAY-REFUNDABLE",
           amountMinor: 10000,
-        })
+        }),
       );
       expect(refundUpdateSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           where: { id: "ref_created_1" },
           data: expect.objectContaining({ status: "REFUNDED", providerRefundId: "887766" }),
-        })
+        }),
       );
       expect(txAuditLogCreateSpy).toHaveBeenCalled();
     } finally {
@@ -903,7 +1058,7 @@ describe("PaymentsService Workflow & State Machine", () => {
     });
 
     await expect(
-      paymentsService.requestRefund("admin_1", "ord_partial", 7000, "Too much")
+      paymentsService.requestRefund("admin_1", "ord_partial", 7000, "Too much"),
     ).rejects.toThrow(/cannot exceed remaining refundable amount/i);
     txSpy1.mockRestore();
 
@@ -949,7 +1104,7 @@ describe("PaymentsService Workflow & State Machine", () => {
         "admin_1",
         "ord_partial",
         3000,
-        "Second partial refund"
+        "Second partial refund",
       );
 
       // Verify Paystack pending state mapped to PROCESSING
@@ -963,7 +1118,7 @@ describe("PaymentsService Workflow & State Machine", () => {
             status: "PROCESSING",
             providerRefundId: "554433",
           }),
-        })
+        }),
       );
     } finally {
       txSpy2.mockRestore();
@@ -975,9 +1130,9 @@ describe("PaymentsService Workflow & State Machine", () => {
   it("should handle webhook events correctly (charge.success, refund.processed, refund.failed)", async () => {
     // 1. Invalid signature
     const verifySigSpy = vi.spyOn(paystackService, "verifyWebhookSignature").mockReturnValue(false);
-    await expect(
-      paymentsService.handleWebhook("{}", "invalid_sig")
-    ).rejects.toThrow(BadRequestError);
+    await expect(paymentsService.handleWebhook("{}", "invalid_sig")).rejects.toThrow(
+      BadRequestError,
+    );
     verifySigSpy.mockRestore();
 
     // 2. charge.success webhook event
@@ -998,6 +1153,12 @@ describe("PaymentsService Workflow & State Machine", () => {
           id: "ord_wh_1",
           status: "PENDING_PAYMENT",
           orderNumber: "ORD-WH-1",
+          totalAmount: "50.00",
+          subtotal: "40.00",
+          platformFee: "0.00",
+          deliveryFee: "10.00",
+          restaurantCommission: "6.00",
+          deliveryCommission: "2.00",
           customer: { userId: "usr_cust_wh" },
           restaurantId: "rest_wh",
           refunds: [],
@@ -1042,15 +1203,21 @@ describe("PaymentsService Workflow & State Machine", () => {
         payment: { amount: "50.00" },
       },
     };
-    const findRefundUniqueSpy = vi.spyOn(prisma.refund, "findUnique").mockResolvedValueOnce(mockRefundObj as any);
-    const findRefundSpy = vi.spyOn(prisma.refund, "findFirst").mockResolvedValueOnce(mockRefundObj as any);
+    const findRefundUniqueSpy = vi
+      .spyOn(prisma.refund, "findUnique")
+      .mockResolvedValueOnce(mockRefundObj as any);
+    const findRefundSpy = vi
+      .spyOn(prisma.refund, "findFirst")
+      .mockResolvedValueOnce(mockRefundObj as any);
 
     const mockRefundTx = {
       refund: {
         update: vi.fn().mockResolvedValue({}),
-        findMany: vi.fn().mockResolvedValue([
-          { id: "ref_wh_1", orderId: "ord_wh_1", amount: "50.00", status: "REFUNDED" },
-        ]),
+        findMany: vi
+          .fn()
+          .mockResolvedValue([
+            { id: "ref_wh_1", orderId: "ord_wh_1", amount: "50.00", status: "REFUNDED" },
+          ]),
       },
       auditLog: { create: vi.fn().mockResolvedValue({}) },
       order: { update: vi.fn().mockResolvedValue({}) },
@@ -1071,13 +1238,16 @@ describe("PaymentsService Workflow & State Machine", () => {
       },
     });
 
-    const refundWhResult = await paymentsService.handleWebhook(refundProcessedPayload, "valid_mock_sig");
+    const refundWhResult = await paymentsService.handleWebhook(
+      refundProcessedPayload,
+      "valid_mock_sig",
+    );
     expect(refundWhResult.received).toBe(true);
     expect(mockRefundTx.refund.update).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: "ref_wh_1" },
         data: expect.objectContaining({ status: "REFUNDED", providerRefundId: "998877" }),
-      })
+      }),
     );
 
     findRefundUniqueSpy.mockRestore();
@@ -1092,10 +1262,17 @@ describe("PaymentsService Workflow & State Machine", () => {
       amount: "50.00",
       order: { payment: { amount: "50.00" } },
     };
-    const findRefundDoneUniqueSpy = vi.spyOn(prisma.refund, "findUnique").mockResolvedValueOnce(mockRefundDoneObj as any);
-    const findRefundAlreadyDoneSpy = vi.spyOn(prisma.refund, "findFirst").mockResolvedValueOnce(mockRefundDoneObj as any);
+    const findRefundDoneUniqueSpy = vi
+      .spyOn(prisma.refund, "findUnique")
+      .mockResolvedValueOnce(mockRefundDoneObj as any);
+    const findRefundAlreadyDoneSpy = vi
+      .spyOn(prisma.refund, "findFirst")
+      .mockResolvedValueOnce(mockRefundDoneObj as any);
 
-    const repeatResult = await paymentsService.handleWebhook(refundProcessedPayload, "valid_mock_sig");
+    const repeatResult = await paymentsService.handleWebhook(
+      refundProcessedPayload,
+      "valid_mock_sig",
+    );
     expect(repeatResult.received).toBe(true);
     findRefundDoneUniqueSpy.mockRestore();
     findRefundAlreadyDoneSpy.mockRestore();
@@ -1106,6 +1283,37 @@ describe("PaymentsService Workflow & State Machine", () => {
 
 describe("P0 Mandatory Financial & Concurrency Acceptance Tests", () => {
   beforeEach(() => {
+    vi.spyOn(ledgerService, "post").mockResolvedValue({ id: "ledger-test", status: "POSTED" });
+    vi.spyOn(prisma.paymentAttempt, "findUnique").mockImplementation(async (args: any) => {
+      const payment = await prisma.payment.findUnique({
+        where: { providerReference: args.where.reference },
+      } as any);
+      if (!payment) return null as any;
+      return {
+        id: `${payment.id}-attempt`,
+        paymentId: payment.id,
+        reference: args.where.reference,
+        amount: payment.amount,
+        currency: payment.currency,
+        status: payment.status,
+        completedAt: payment.paidAt,
+        providerResponse: payment.providerResponse,
+        payment,
+      } as any;
+    });
+    vi.spyOn(prisma.paymentAttempt, "update").mockImplementation(async (args: any) => {
+      if (vi.isMockFunction(prisma.payment.update)) {
+        await prisma.payment.update({
+          where: { id: args.where.id.replace(/-attempt$/, "") },
+          data: args.data,
+        } as any);
+      }
+      return {} as any;
+    });
+    vi.spyOn(prisma.paymentAttempt, "count").mockResolvedValue(0);
+  });
+
+  beforeEach(() => {
     vi.spyOn(paystackService, "verifyWebhookSignature").mockReturnValue(true);
   });
 
@@ -1114,7 +1322,12 @@ describe("P0 Mandatory Financial & Concurrency Acceptance Tests", () => {
       id: "ord_p0_limit",
       total: "100.00",
       status: "CONFIRMED",
-      payment: { id: "pay_p0_limit", amount: "100.00", status: "SUCCESS", providerReference: "REF-P0-LIMIT" },
+      payment: {
+        id: "pay_p0_limit",
+        amount: "100.00",
+        status: "SUCCESS",
+        providerReference: "REF-P0-LIMIT",
+      },
       refunds: [
         { id: "ref_prev_1", amount: "40.00", status: "REFUNDED" },
         { id: "ref_prev_2", amount: "30.00", status: "PROCESSING" }, // active reservation
@@ -1134,7 +1347,7 @@ describe("P0 Mandatory Financial & Concurrency Acceptance Tests", () => {
     // Total paid = 10000 kobo. Already refunded/reserved = 4000 + 3000 = 7000 kobo. Remaining = 3000 kobo.
     // Attempting to refund 3500 kobo must fail with BadRequestError.
     await expect(
-      paymentsService.requestRefund("admin_1", mockOrder.id, 3500, "Excess refund")
+      paymentsService.requestRefund("admin_1", mockOrder.id, 3500, "Excess refund"),
     ).rejects.toThrow(/cannot exceed remaining refundable amount/i);
 
     txSpy.mockRestore();
@@ -1145,7 +1358,12 @@ describe("P0 Mandatory Financial & Concurrency Acceptance Tests", () => {
       id: "ord_p0_success",
       total: "50.00",
       status: "CONFIRMED",
-      payment: { id: "pay_p0_success", amount: "50.00", status: "SUCCESS", providerReference: "REF-P0-SUCC" },
+      payment: {
+        id: "pay_p0_success",
+        amount: "50.00",
+        status: "SUCCESS",
+        providerReference: "REF-P0-SUCC",
+      },
       refunds: [{ id: "ref_done", amount: "50.00", status: "REFUNDED" }],
     };
 
@@ -1157,9 +1375,9 @@ describe("P0 Mandatory Financial & Concurrency Acceptance Tests", () => {
       return cb(mockTx);
     });
 
-    await expect(
-      paymentsService.requestRefund("admin_1", mockOrder.id, 1000)
-    ).rejects.toThrow(/already been fully refunded/i);
+    await expect(paymentsService.requestRefund("admin_1", mockOrder.id, 1000)).rejects.toThrow(
+      /already been fully refunded/i,
+    );
 
     txSpy.mockRestore();
   });
@@ -1170,12 +1388,19 @@ describe("P0 Mandatory Financial & Concurrency Acceptance Tests", () => {
       id: "ord_p0_fail",
       total: "100.00",
       status: "CONFIRMED",
-      payment: { id: "pay_p0_fail", amount: "100.00", status: "SUCCESS", providerReference: "REF-P0-FAIL" },
+      payment: {
+        id: "pay_p0_fail",
+        amount: "100.00",
+        status: "SUCCESS",
+        providerReference: "REF-P0-FAIL",
+      },
       refunds: [],
     };
 
     const mockCreatedRefund = { id: "ref_failed_1", status: "REFUND_PENDING" };
-    const refundUpdateSpy = vi.spyOn(prisma.refund, "update").mockResolvedValue({ id: "ref_failed_1", status: "FAILED" } as any);
+    const refundUpdateSpy = vi
+      .spyOn(prisma.refund, "update")
+      .mockResolvedValue({ id: "ref_failed_1", status: "FAILED" } as any);
     const txSpy = vi.spyOn(prisma, "$transaction").mockImplementation(async (cb: any) => {
       const mockTx = {
         $queryRaw: vi.fn().mockResolvedValue([{ id: mockOrder.id }]),
@@ -1186,19 +1411,19 @@ describe("P0 Mandatory Financial & Concurrency Acceptance Tests", () => {
       return cb(mockTx);
     });
 
-    const createRefundSpy = vi.spyOn(paystackService, "createRefund").mockRejectedValueOnce(
-      new BadRequestError("Transaction cannot be refunded")
-    );
+    const createRefundSpy = vi
+      .spyOn(paystackService, "createRefund")
+      .mockRejectedValueOnce(new BadRequestError("Transaction cannot be refunded"));
 
-    await expect(
-      paymentsService.requestRefund("admin_1", mockOrder.id, 5000)
-    ).rejects.toThrow(BadRequestError);
+    await expect(paymentsService.requestRefund("admin_1", mockOrder.id, 5000)).rejects.toThrow(
+      BadRequestError,
+    );
 
     expect(refundUpdateSpy).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: "ref_failed_1" },
         data: expect.objectContaining({ status: "FAILED" }),
-      })
+      }),
     );
 
     refundUpdateSpy.mockRestore();
@@ -1211,12 +1436,19 @@ describe("P0 Mandatory Financial & Concurrency Acceptance Tests", () => {
       id: "ord_p0_timeout",
       total: "100.00",
       status: "CONFIRMED",
-      payment: { id: "pay_p0_timeout", amount: "100.00", status: "SUCCESS", providerReference: "REF-P0-TO" },
+      payment: {
+        id: "pay_p0_timeout",
+        amount: "100.00",
+        status: "SUCCESS",
+        providerReference: "REF-P0-TO",
+      },
       refunds: [],
     };
 
     const mockCreatedRefund = { id: "ref_to_1", status: "REFUND_PENDING" };
-    const refundUpdateSpy = vi.spyOn(prisma.refund, "update").mockResolvedValue({ id: "ref_to_1", status: "PROCESSING" } as any);
+    const refundUpdateSpy = vi
+      .spyOn(prisma.refund, "update")
+      .mockResolvedValue({ id: "ref_to_1", status: "PROCESSING" } as any);
     const txSpy = vi.spyOn(prisma, "$transaction").mockImplementation(async (cb: any) => {
       const mockTx = {
         $queryRaw: vi.fn().mockResolvedValue([{ id: mockOrder.id }]),
@@ -1227,20 +1459,20 @@ describe("P0 Mandatory Financial & Concurrency Acceptance Tests", () => {
       return cb(mockTx);
     });
 
-    const createRefundSpy = vi.spyOn(paystackService, "createRefund").mockRejectedValueOnce(
-      new PaymentGatewayError("Paystack refund API gateway timeout")
-    );
+    const createRefundSpy = vi
+      .spyOn(paystackService, "createRefund")
+      .mockRejectedValueOnce(new PaymentGatewayError("Paystack refund API gateway timeout"));
 
-    await expect(
-      paymentsService.requestRefund("admin_1", mockOrder.id, 5000)
-    ).rejects.toThrow(PaymentGatewayError);
+    await expect(paymentsService.requestRefund("admin_1", mockOrder.id, 5000)).rejects.toThrow(
+      PaymentGatewayError,
+    );
 
     // Reservation is preserved in PROCESSING status!
     expect(refundUpdateSpy).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: "ref_to_1" },
         data: expect.objectContaining({ status: "PROCESSING" }),
-      })
+      }),
     );
 
     refundUpdateSpy.mockRestore();
@@ -1258,7 +1490,9 @@ describe("P0 Mandatory Financial & Concurrency Acceptance Tests", () => {
       order: { payment: { amount: "50.00" } },
     };
 
-    const findUniqueSpy = vi.spyOn(prisma.refund, "findUnique").mockResolvedValue(mockRefund as any);
+    const findUniqueSpy = vi
+      .spyOn(prisma.refund, "findUnique")
+      .mockResolvedValue(mockRefund as any);
     const txSpy = vi.spyOn(prisma, "$transaction");
 
     const payload = JSON.stringify({
@@ -1283,7 +1517,9 @@ describe("P0 Mandatory Financial & Concurrency Acceptance Tests", () => {
       order: { payment: { amount: "50.00" } },
     };
 
-    const findUniqueSpy = vi.spyOn(prisma.refund, "findUnique").mockResolvedValue(mockRefund as any);
+    const findUniqueSpy = vi
+      .spyOn(prisma.refund, "findUnique")
+      .mockResolvedValue(mockRefund as any);
     const updateSpy = vi.spyOn(prisma.refund, "update");
 
     const failedPayload = JSON.stringify({
@@ -1309,7 +1545,9 @@ describe("P0 Mandatory Financial & Concurrency Acceptance Tests", () => {
       order: { payment: { amount: "50.00" } },
     };
 
-    const findUniqueSpy = vi.spyOn(prisma.refund, "findUnique").mockResolvedValue(mockRefund as any);
+    const findUniqueSpy = vi
+      .spyOn(prisma.refund, "findUnique")
+      .mockResolvedValue(mockRefund as any);
     const updateSpy = vi.spyOn(prisma.refund, "update");
     const auditSpy = vi.spyOn(prisma.auditLog, "create").mockResolvedValue({} as any);
 
@@ -1324,9 +1562,11 @@ describe("P0 Mandatory Financial & Concurrency Acceptance Tests", () => {
     expect(auditSpy).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
-          metadata: expect.objectContaining({ warning: "DELAYED_SUCCESS_ON_TERMINAL_FAILED_REFUND" }),
+          metadata: expect.objectContaining({
+            warning: "DELAYED_SUCCESS_ON_TERMINAL_FAILED_REFUND",
+          }),
         }),
-      })
+      }),
     );
 
     findUniqueSpy.mockRestore();
@@ -1344,16 +1584,22 @@ describe("P0 Mandatory Financial & Concurrency Acceptance Tests", () => {
       order: { payment: { amount: "100.00", providerReference: "PAY-MULTI" } },
     };
 
-    const findUniqueSpy = vi.spyOn(prisma.refund, "findUnique").mockResolvedValue(mockRefund1 as any);
+    const findUniqueSpy = vi
+      .spyOn(prisma.refund, "findUnique")
+      .mockResolvedValue(mockRefund1 as any);
     const mockTx = {
       refund: {
         update: vi.fn().mockResolvedValue({}),
-        findMany: vi.fn().mockResolvedValue([{ id: "ref_part_1", amount: "20.00", status: "REFUNDED" }]),
+        findMany: vi
+          .fn()
+          .mockResolvedValue([{ id: "ref_part_1", amount: "20.00", status: "REFUNDED" }]),
       },
       auditLog: { create: vi.fn().mockResolvedValue({}) },
       order: { update: vi.fn() },
     };
-    const txSpy = vi.spyOn(prisma, "$transaction").mockImplementation(async (cb: any) => cb(mockTx));
+    const txSpy = vi
+      .spyOn(prisma, "$transaction")
+      .mockImplementation(async (cb: any) => cb(mockTx));
 
     const payload = JSON.stringify({
       event: "refund.processed",
@@ -1363,7 +1609,7 @@ describe("P0 Mandatory Financial & Concurrency Acceptance Tests", () => {
     const res = await paymentsService.handleWebhook(payload, "sig");
     expect(res.received).toBe(true);
     expect(mockTx.refund.update).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: "ref_part_1" } })
+      expect.objectContaining({ where: { id: "ref_part_1" } }),
     );
 
     findUniqueSpy.mockRestore();
@@ -1380,7 +1626,9 @@ describe("P0 Mandatory Financial & Concurrency Acceptance Tests", () => {
       providerReference: "PAY-WH-INVALID",
     };
 
-    const findPaymentSpy = vi.spyOn(prisma.payment, "findUnique").mockResolvedValue(mockPayment as any);
+    const findPaymentSpy = vi
+      .spyOn(prisma.payment, "findUnique")
+      .mockResolvedValue(mockPayment as any);
     const updatePaymentSpy = vi.spyOn(prisma.payment, "update").mockResolvedValue({} as any);
 
     // Missing amount
@@ -1395,7 +1643,7 @@ describe("P0 Mandatory Financial & Concurrency Acceptance Tests", () => {
         data: expect.objectContaining({
           providerResponse: expect.objectContaining({ error: "MISSING_OR_INVALID_AMOUNT" }),
         }),
-      })
+      }),
     );
 
     // Missing currency
@@ -1410,7 +1658,7 @@ describe("P0 Mandatory Financial & Concurrency Acceptance Tests", () => {
         data: expect.objectContaining({
           providerResponse: expect.objectContaining({ error: "MISSING_CURRENCY" }),
         }),
-      })
+      }),
     );
 
     findPaymentSpy.mockRestore();
@@ -1427,7 +1675,9 @@ describe("P0 Mandatory Financial & Concurrency Acceptance Tests", () => {
       providerReference: "PAY-WH-MISMATCH",
     };
 
-    const findPaymentSpy = vi.spyOn(prisma.payment, "findUnique").mockResolvedValue(mockPayment as any);
+    const findPaymentSpy = vi
+      .spyOn(prisma.payment, "findUnique")
+      .mockResolvedValue(mockPayment as any);
     const updatePaymentSpy = vi.spyOn(prisma.payment, "update").mockResolvedValue({} as any);
     const orderUpdateSpy = vi.spyOn(prisma.order, "update");
 
@@ -1442,7 +1692,7 @@ describe("P0 Mandatory Financial & Concurrency Acceptance Tests", () => {
         data: expect.objectContaining({
           providerResponse: expect.objectContaining({ error: "AMOUNT_MISMATCH" }),
         }),
-      })
+      }),
     );
     expect(orderUpdateSpy).not.toHaveBeenCalled();
 
@@ -1457,7 +1707,7 @@ describe("P0 Mandatory Financial & Concurrency Acceptance Tests", () => {
         data: expect.objectContaining({
           providerResponse: expect.objectContaining({ error: "CURRENCY_MISMATCH" }),
         }),
-      })
+      }),
     );
     expect(orderUpdateSpy).not.toHaveBeenCalled();
 
@@ -1490,7 +1740,7 @@ describe("P0 Mandatory Financial & Concurrency Acceptance Tests", () => {
     const resAbandoned = await paymentsService.verifyPayment("user_vp", "REF-VP-1");
     expect(resAbandoned.status).toBe("ABANDONED");
     expect(updatePaymentSpy).toHaveBeenCalledWith(
-      expect.objectContaining({ data: { status: "ABANDONED" } })
+      expect.objectContaining({ data: { status: "ABANDONED", completedAt: expect.any(Date) } }),
     );
 
     // Pending
@@ -1503,15 +1753,15 @@ describe("P0 Mandatory Financial & Concurrency Acceptance Tests", () => {
     const resPending = await paymentsService.verifyPayment("user_vp", "REF-VP-1");
     expect(resPending.status).toBe("PENDING");
     expect(updatePaymentSpy).toHaveBeenCalledWith(
-      expect.objectContaining({ data: { status: "PENDING" } })
+      expect.objectContaining({ data: { status: "PENDING" } }),
     );
 
     // Provider timeout / gateway error
     vi.spyOn(paystackService, "verifyTransaction").mockRejectedValueOnce(
-      new PaymentGatewayError("Paystack gateway timed out")
+      new PaymentGatewayError("Paystack gateway timed out"),
     );
     await expect(paymentsService.verifyPayment("user_vp", "REF-VP-1")).rejects.toThrow(
-      PaymentGatewayError
+      PaymentGatewayError,
     );
     // Payment was NOT marked failed on timeout!
   });
@@ -1524,7 +1774,30 @@ describe("P0 Mandatory Financial & Concurrency Acceptance Tests", () => {
       currency: "NGN",
       providerReference: "REF-RECON-1",
       status: "PENDING",
-      order: { id: "ord_recon_1", status: "PENDING_PAYMENT", customer: { userId: "usr_1" }, refunds: [] },
+      attempts: [
+        {
+          id: "attempt-recon-1",
+          paymentId: "pay_recon_1",
+          reference: "REF-RECON-1",
+          attemptNumber: 1,
+          status: "PENDING",
+          amount: "50.00",
+          currency: "NGN",
+        },
+      ],
+      order: {
+        id: "ord_recon_1",
+        orderNumber: "CHV-RECON-1",
+        status: "PENDING_PAYMENT",
+        totalAmount: "50.00",
+        subtotal: "40.00",
+        platformFee: "0.00",
+        deliveryFee: "10.00",
+        restaurantCommission: "6.00",
+        deliveryCommission: "2.00",
+        customer: { userId: "usr_1" },
+        refunds: [],
+      },
     };
 
     vi.spyOn(prisma.payment, "findUnique").mockResolvedValue(mockPayment as any);
@@ -1559,17 +1832,22 @@ describe("P0 Mandatory Financial & Concurrency Acceptance Tests", () => {
       order: { payment: { amount: "50.00" } },
     };
     vi.spyOn(prisma.refund, "findUnique").mockResolvedValue(mockRefund as any);
-    const refundUpdateSpy = vi.spyOn(prisma.refund, "update").mockResolvedValue({ id: "ref_recon_1", status: "REFUNDED" } as any);
+    const refundUpdateSpy = vi
+      .spyOn(prisma.refund, "update")
+      .mockResolvedValue({ id: "ref_recon_1", status: "REFUNDED" } as any);
 
     const refReconRes = await paymentsService.reconcileRefund("ref_recon_1");
     expect(refReconRes.reconciled).toBe(true);
     expect(refReconRes.status).toBe("REFUNDED");
     expect(refundUpdateSpy).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ status: "REFUNDED" }) })
+      expect.objectContaining({ data: expect.objectContaining({ status: "REFUNDED" }) }),
     );
 
     // Repeated reconciliation is idempotent
-    vi.spyOn(prisma.refund, "findUnique").mockResolvedValue({ ...mockRefund, status: "REFUNDED" } as any);
+    vi.spyOn(prisma.refund, "findUnique").mockResolvedValue({
+      ...mockRefund,
+      status: "REFUNDED",
+    } as any);
     const repeatRecon = await paymentsService.reconcileRefund("ref_recon_1");
     expect(repeatRecon.reconciled).toBe(true);
     expect(repeatRecon.status).toBe("REFUNDED");

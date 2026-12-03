@@ -36,6 +36,11 @@ import {
   paginatedIdentityChangeRequestsResponseSchema,
   platformMetricsResponseSchema,
   rejectIdentityChangeSchema,
+  reconcileAdminPaymentParamsSchema,
+  reconcileAdminPaymentRequestSchema,
+  reconcileAdminPaymentResponseSchema,
+  reconcileAdminWithdrawalParamsSchema,
+  reconcileAdminWithdrawalResponseSchema,
   updateCuisineRequestSchema,
   updateGlobalCategoryRequestSchema,
   updateRestaurantStatusSchema,
@@ -44,6 +49,12 @@ import {
 } from "./dto/admin.dto.js";
 import { identityChangeRequestResponseSchema } from "../restaurants/dto/identity-change.dto.js";
 import { authorize } from "../../plugins/auth-guard.js";
+import { commissionService } from "../pricing/commission.service.js";
+import {
+  commissionConfigParamsSchema,
+  commissionConfigRequestSchema,
+  commissionConfigResponseSchema,
+} from "../pricing/dto/commission.dto.js";
 
 export const adminRoutes: FastifyPluginAsync = async (fastify) => {
   fastify.addHook("preHandler", fastify.authenticate);
@@ -64,14 +75,15 @@ export const adminRoutes: FastifyPluginAsync = async (fastify) => {
     async (_request, reply) => {
       const metrics = await adminService.getMetrics();
       return reply.status(200).send(metrics);
-    }
+    },
   );
 
   fastify.get(
     "/overview",
     {
       schema: {
-        description: "Get extended platform metrics, 7-day order/GMV trend, rider KYC counts, and refund totals",
+        description:
+          "Get extended platform metrics, 7-day order/GMV trend, rider KYC counts, and refund totals",
         tags: ["Admin"],
         security: [{ bearerAuth: [] }],
         response: {
@@ -82,7 +94,7 @@ export const adminRoutes: FastifyPluginAsync = async (fastify) => {
     async (_request, reply) => {
       const overview = await adminService.getOverview();
       return reply.status(200).send(overview);
-    }
+    },
   );
 
   fastify.get(
@@ -102,7 +114,7 @@ export const adminRoutes: FastifyPluginAsync = async (fastify) => {
       const query = listAdminRestaurantsQuerySchema.parse(request.query);
       const result = await adminService.listRestaurants(query);
       return reply.status(200).send(result);
-    }
+    },
   );
 
   fastify.patch(
@@ -124,7 +136,7 @@ export const adminRoutes: FastifyPluginAsync = async (fastify) => {
       const body = updateRestaurantStatusSchema.parse(request.body);
       const result = await adminService.updateRestaurantStatus(request.user.id, id, body);
       return reply.status(200).send(result);
-    }
+    },
   );
 
   fastify.get(
@@ -144,7 +156,7 @@ export const adminRoutes: FastifyPluginAsync = async (fastify) => {
       const query = listAdminRidersQuerySchema.parse(request.query);
       const result = await adminService.listRiders(query);
       return reply.status(200).send(result);
-    }
+    },
   );
 
   fastify.patch(
@@ -166,7 +178,7 @@ export const adminRoutes: FastifyPluginAsync = async (fastify) => {
       const body = updateRiderStatusByAdminSchema.parse(request.body);
       const result = await adminService.updateRiderStatus(request.user.id, id, body);
       return reply.status(200).send(result);
-    }
+    },
   );
 
   fastify.get(
@@ -186,7 +198,7 @@ export const adminRoutes: FastifyPluginAsync = async (fastify) => {
       const query = listRiderKycApplicationsQuerySchema.parse(request.query);
       const result = await riderKycService.listApplications(query);
       return reply.status(200).send(result);
-    }
+    },
   );
 
   fastify.get(
@@ -206,7 +218,7 @@ export const adminRoutes: FastifyPluginAsync = async (fastify) => {
       const { id } = request.params as { id: string };
       const result = await riderKycService.getApplicationById(id);
       return reply.status(200).send(result);
-    }
+    },
   );
 
   fastify.post(
@@ -228,7 +240,7 @@ export const adminRoutes: FastifyPluginAsync = async (fastify) => {
       const body = request.body ? adminApproveKycSchema.parse(request.body) : {};
       const result = await riderKycService.approveApplication(request.user.id, id, body.notes);
       return reply.status(200).send(result);
-    }
+    },
   );
 
   fastify.post(
@@ -252,10 +264,10 @@ export const adminRoutes: FastifyPluginAsync = async (fastify) => {
         request.user.id,
         id,
         body.reason,
-        body.notes
+        body.notes,
       );
       return reply.status(200).send(result);
-    }
+    },
   );
 
   fastify.get(
@@ -275,7 +287,7 @@ export const adminRoutes: FastifyPluginAsync = async (fastify) => {
       const query = listAdminCustomersQuerySchema.parse(request.query);
       const result = await adminService.listCustomers(query);
       return reply.status(200).send(result);
-    }
+    },
   );
 
   fastify.patch(
@@ -297,7 +309,7 @@ export const adminRoutes: FastifyPluginAsync = async (fastify) => {
       const body = updateUserStatusByAdminSchema.parse(request.body);
       const result = await adminService.updateUserStatus(request.user.id, id, body);
       return reply.status(200).send(result);
-    }
+    },
   );
 
   fastify.get(
@@ -315,7 +327,7 @@ export const adminRoutes: FastifyPluginAsync = async (fastify) => {
     async (_request, reply) => {
       const items = await adminService.listCuisines();
       return reply.status(200).send(items);
-    }
+    },
   );
 
   fastify.post(
@@ -335,7 +347,7 @@ export const adminRoutes: FastifyPluginAsync = async (fastify) => {
       const body = createCuisineRequestSchema.parse(request.body);
       const created = await adminService.createCuisine(request.user.id, body);
       return reply.status(201).send(created);
-    }
+    },
   );
 
   fastify.patch(
@@ -357,14 +369,15 @@ export const adminRoutes: FastifyPluginAsync = async (fastify) => {
       const body = updateCuisineRequestSchema.parse(request.body);
       const updated = await adminService.updateCuisine(request.user.id, id, body);
       return reply.status(200).send(updated);
-    }
+    },
   );
 
   fastify.get(
     "/categories",
     {
       schema: {
-        description: "List all global food and drink categories including inactive ones (Admin only)",
+        description:
+          "List all global food and drink categories including inactive ones (Admin only)",
         tags: ["Admin", "Taxonomy"],
         security: [{ bearerAuth: [] }],
         querystring: z.object({ kind: z.enum(["FOOD", "DRINK"]).optional() }),
@@ -377,7 +390,7 @@ export const adminRoutes: FastifyPluginAsync = async (fastify) => {
       const q = request.query as { kind?: "FOOD" | "DRINK" };
       const items = await adminService.listGlobalCategories(q.kind);
       return reply.status(200).send(items);
-    }
+    },
   );
 
   fastify.post(
@@ -397,7 +410,7 @@ export const adminRoutes: FastifyPluginAsync = async (fastify) => {
       const body = createGlobalCategoryRequestSchema.parse(request.body);
       const created = await adminService.createGlobalCategory(request.user.id, body);
       return reply.status(201).send(created);
-    }
+    },
   );
 
   fastify.patch(
@@ -419,14 +432,15 @@ export const adminRoutes: FastifyPluginAsync = async (fastify) => {
       const body = updateGlobalCategoryRequestSchema.parse(request.body);
       const updated = await adminService.updateGlobalCategory(request.user.id, id, body);
       return reply.status(200).send(updated);
-    }
+    },
   );
 
   fastify.get(
     "/orders",
     {
       schema: {
-        description: "List orders across all restaurants with payment and status filters (Admin only)",
+        description:
+          "List orders across all restaurants with payment and status filters (Admin only)",
         tags: ["Admin", "Orders"],
         security: [{ bearerAuth: [] }],
         querystring: listAdminOrdersQuerySchema,
@@ -439,7 +453,7 @@ export const adminRoutes: FastifyPluginAsync = async (fastify) => {
       const query = listAdminOrdersQuerySchema.parse(request.query);
       const result = await adminService.listOrders(query);
       return reply.status(200).send(result);
-    }
+    },
   );
 
   fastify.get(
@@ -459,7 +473,7 @@ export const adminRoutes: FastifyPluginAsync = async (fastify) => {
       const query = listAdminPaymentsQuerySchema.parse(request.query);
       const result = await adminService.listPayments(query);
       return reply.status(200).send(result);
-    }
+    },
   );
 
   fastify.get(
@@ -479,14 +493,64 @@ export const adminRoutes: FastifyPluginAsync = async (fastify) => {
       const query = listAdminRefundsQuerySchema.parse(request.query);
       const result = await adminService.listRefunds(query);
       return reply.status(200).send(result);
-    }
+    },
+  );
+
+  fastify.post(
+    "/payments/:paymentId/reconcile",
+    {
+      schema: {
+        description:
+          "Verify provider payment attempts and record an administrator reconciliation action",
+        tags: ["Admin", "Payments"],
+        security: [{ bearerAuth: [] }],
+        params: reconcileAdminPaymentParamsSchema,
+        body: reconcileAdminPaymentRequestSchema,
+        response: { 200: reconcileAdminPaymentResponseSchema },
+      },
+    },
+    async (request, reply) => {
+      const params = reconcileAdminPaymentParamsSchema.parse(request.params);
+      const body = reconcileAdminPaymentRequestSchema.parse(request.body);
+      const result = await adminService.reconcilePayment(
+        params.paymentId,
+        request.user.id,
+        body.reason,
+      );
+      return reply.status(200).send(result);
+    },
+  );
+
+  fastify.post(
+    "/withdrawals/:withdrawalId/reconcile",
+    {
+      schema: {
+        description: "Verify a Paystack transfer and reconcile the withdrawal ledger status",
+        tags: ["Admin", "Wallet"],
+        security: [{ bearerAuth: [] }],
+        params: reconcileAdminWithdrawalParamsSchema,
+        body: reconcileAdminPaymentRequestSchema,
+        response: { 200: reconcileAdminWithdrawalResponseSchema },
+      },
+    },
+    async (request, reply) => {
+      const params = reconcileAdminWithdrawalParamsSchema.parse(request.params);
+      const body = reconcileAdminPaymentRequestSchema.parse(request.body);
+      const result = await adminService.reconcileWithdrawal(
+        params.withdrawalId,
+        request.user.id,
+        body.reason,
+      );
+      return reply.status(200).send(result);
+    },
   );
 
   fastify.get(
     "/pricing-configs",
     {
       schema: {
-        description: "Read-only view of commission and delivery pricing rules pending Phase D approval",
+        description:
+          "Read-only view of commission and delivery pricing rules pending Phase D approval",
         tags: ["Admin", "Pricing"],
         security: [{ bearerAuth: [] }],
         response: {
@@ -497,7 +561,72 @@ export const adminRoutes: FastifyPluginAsync = async (fastify) => {
     async (_request, reply) => {
       const configs = await adminService.getPricingConfigsReadOnly();
       return reply.status(200).send(configs);
-    }
+    },
+  );
+
+  const commissionHeadersSchema = z.object({
+    "idempotency-key": z.string().trim().min(8).max(128),
+  });
+  const saveCommissionPolicy = async (
+    actorUserId: string,
+    restaurantId: string | null,
+    rateBps: number,
+    idempotencyKey: string,
+  ) =>
+    commissionService.setRate({ actorUserId, restaurantId, rateBps, idempotencyKey });
+
+  fastify.put(
+    "/pricing-configs/restaurant-commission",
+    {
+      schema: {
+        description: "Version the default restaurant commission rate (Admin only)",
+        tags: ["Admin", "Pricing"],
+        security: [{ bearerAuth: [] }],
+        body: commissionConfigRequestSchema,
+        headers: commissionHeadersSchema,
+        response: { 200: commissionConfigResponseSchema },
+      },
+    },
+    async (request, reply) => {
+      const body = commissionConfigRequestSchema.parse(request.body);
+      const headers = commissionHeadersSchema.parse(request.headers);
+      return reply.status(200).send(
+        await saveCommissionPolicy(
+          request.user.id,
+          null,
+          body.rateBps,
+          headers["idempotency-key"],
+        ),
+      );
+    },
+  );
+
+  fastify.put(
+    "/restaurants/:restaurantId/commission-config",
+    {
+      schema: {
+        description: "Version a restaurant-specific commission agreement (Admin only)",
+        tags: ["Admin", "Restaurants", "Pricing"],
+        security: [{ bearerAuth: [] }],
+        params: commissionConfigParamsSchema,
+        body: commissionConfigRequestSchema,
+        headers: commissionHeadersSchema,
+        response: { 200: commissionConfigResponseSchema },
+      },
+    },
+    async (request, reply) => {
+      const params = commissionConfigParamsSchema.parse(request.params);
+      const body = commissionConfigRequestSchema.parse(request.body);
+      const headers = commissionHeadersSchema.parse(request.headers);
+      return reply.status(200).send(
+        await saveCommissionPolicy(
+          request.user.id,
+          params.restaurantId,
+          body.rateBps,
+          headers["idempotency-key"],
+        ),
+      );
+    },
   );
 
   fastify.get(
@@ -517,7 +646,7 @@ export const adminRoutes: FastifyPluginAsync = async (fastify) => {
       const query = listAuditLogsQuerySchema.parse(request.query);
       const logs = await adminService.listAuditLogs(query);
       return reply.status(200).send(logs);
-    }
+    },
   );
 
   fastify.get(
@@ -537,7 +666,7 @@ export const adminRoutes: FastifyPluginAsync = async (fastify) => {
       const query = listIdentityChangeRequestsQuerySchema.parse(request.query);
       const result = await adminService.listIdentityChangeRequests(query);
       return reply.status(200).send(result);
-    }
+    },
   );
 
   fastify.post(
@@ -560,7 +689,7 @@ export const adminRoutes: FastifyPluginAsync = async (fastify) => {
       const body = approveIdentityChangeSchema.parse(request.body ?? {});
       const result = await adminService.approveIdentityChangeRequest(request.user.id, id, body);
       return reply.status(200).send(result);
-    }
+    },
   );
 
   fastify.post(
@@ -582,6 +711,6 @@ export const adminRoutes: FastifyPluginAsync = async (fastify) => {
       const body = rejectIdentityChangeSchema.parse(request.body);
       const result = await adminService.rejectIdentityChangeRequest(request.user.id, id, body);
       return reply.status(200).send(result);
-    }
+    },
   );
 };

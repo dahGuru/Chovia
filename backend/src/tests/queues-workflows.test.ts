@@ -13,22 +13,26 @@ import { emailService } from "../integrations/email/email.service.js";
 import { resendService } from "../integrations/resend/resend.service.js";
 import { processEmailJob } from "../jobs/processors/email.processor.js";
 import { JOB_NAMES } from "../jobs/constants/jobs.constants.js";
-import { cloudinaryService, UPLOAD_POLICIES } from "../integrations/cloudinary/cloudinary.service.js";
+import {
+  cloudinaryService,
+  UPLOAD_POLICIES,
+} from "../integrations/cloudinary/cloudinary.service.js";
 import { BadRequestError } from "../common/errors/api-error.js";
 import { outboxDispatcher } from "../jobs/outbox/outbox.dispatcher.js";
 import { processDeliveryJob } from "../jobs/processors/delivery.processor.js";
 import { expoPushService, isExpoPushToken } from "../integrations/expo/expo-push.service.js";
 import { prisma } from "../database/prisma.js";
+import { ledgerService } from "../modules/ledger/ledger.service.js";
 
 describe("BullMQ Queues Error Propagation & Deterministic Job IDs", () => {
   it("should throw explicit error when queue is unavailable instead of silently swallowing", async () => {
     // In test environment, getEmailQueue() returns null by default to protect local testing
     await expect(
-      enqueueVerificationEmail({ email: "test@chovia.app", otp: "123456" })
+      enqueueVerificationEmail({ email: "test@chovia.app", otp: "123456" }),
     ).rejects.toThrow(/Email queue is unavailable/i);
 
     await expect(
-      enqueuePasswordResetEmail({ email: "test@chovia.app", otp: "654321" })
+      enqueuePasswordResetEmail({ email: "test@chovia.app", otp: "654321" }),
     ).rejects.toThrow(/Email queue is unavailable/i);
 
     await expect(
@@ -37,7 +41,7 @@ describe("BullMQ Queues Error Propagation & Deterministic Job IDs", () => {
         restaurantName: "Test Kitchen",
         role: "RESTAURANT_STAFF",
         inviteToken: "inv_12345",
-      })
+      }),
     ).rejects.toThrow(/Email queue is unavailable/i);
 
     await expect(
@@ -45,14 +49,14 @@ describe("BullMQ Queues Error Propagation & Deterministic Job IDs", () => {
         userId: "usr_123",
         title: "Order Update",
         body: "Your order is ready",
-      })
+      }),
     ).rejects.toThrow(/Notification queue is unavailable/i);
 
     await expect(
       enqueueDeliveryTimeoutCheck({
         deliveryId: "del_123",
         orderId: "ord_123",
-      })
+      }),
     ).rejects.toThrow(/Delivery queue is unavailable/i);
   });
 
@@ -192,8 +196,12 @@ describe("Transactional Outbox Dispatcher (Atomic Claim, Dispatch, Retry)", () =
       },
     ];
 
-    const findManySpy = vi.spyOn(prisma.outboxEvent, "findMany").mockResolvedValueOnce(pendingEvents as any);
-    const updateManySpy = vi.spyOn(prisma.outboxEvent, "updateMany").mockResolvedValueOnce({ count: 0 }); // Claim failed
+    const findManySpy = vi
+      .spyOn(prisma.outboxEvent, "findMany")
+      .mockResolvedValueOnce(pendingEvents as any);
+    const updateManySpy = vi
+      .spyOn(prisma.outboxEvent, "updateMany")
+      .mockResolvedValueOnce({ count: 0 }); // Claim failed
     const updateSpy = vi.spyOn(prisma.outboxEvent, "update");
 
     try {
@@ -218,8 +226,12 @@ describe("Transactional Outbox Dispatcher (Atomic Claim, Dispatch, Retry)", () =
       },
     ];
 
-    const findManySpy = vi.spyOn(prisma.outboxEvent, "findMany").mockResolvedValueOnce(pendingEvents as any);
-    const updateManySpy = vi.spyOn(prisma.outboxEvent, "updateMany").mockResolvedValue({ count: 1 });
+    const findManySpy = vi
+      .spyOn(prisma.outboxEvent, "findMany")
+      .mockResolvedValueOnce(pendingEvents as any);
+    const updateManySpy = vi
+      .spyOn(prisma.outboxEvent, "updateMany")
+      .mockResolvedValue({ count: 1 });
 
     const queueMod = await import("../jobs/queues/index.js");
     const enqueueSpy = vi.spyOn(queueMod, "enqueuePushNotification").mockResolvedValueOnce();
@@ -232,7 +244,7 @@ describe("Transactional Outbox Dispatcher (Atomic Claim, Dispatch, Retry)", () =
         expect.objectContaining({
           where: expect.objectContaining({ id: "evt_1", status: "PROCESSING" }),
           data: expect.objectContaining({ status: "DISPATCHED" }),
-        })
+        }),
       );
     } finally {
       findManySpy.mockRestore();
@@ -252,11 +264,17 @@ describe("Transactional Outbox Dispatcher (Atomic Claim, Dispatch, Retry)", () =
       },
     ];
 
-    const findManySpy = vi.spyOn(prisma.outboxEvent, "findMany").mockResolvedValueOnce(pendingEvents as any);
-    const updateManySpy = vi.spyOn(prisma.outboxEvent, "updateMany").mockResolvedValue({ count: 1 });
+    const findManySpy = vi
+      .spyOn(prisma.outboxEvent, "findMany")
+      .mockResolvedValueOnce(pendingEvents as any);
+    const updateManySpy = vi
+      .spyOn(prisma.outboxEvent, "updateMany")
+      .mockResolvedValue({ count: 1 });
 
     const queueMod = await import("../jobs/queues/index.js");
-    const enqueueSpy = vi.spyOn(queueMod, "enqueuePushNotification").mockRejectedValueOnce(new Error("Redis connection refused"));
+    const enqueueSpy = vi
+      .spyOn(queueMod, "enqueuePushNotification")
+      .mockRejectedValueOnce(new Error("Redis connection refused"));
 
     try {
       const dispatched = await outboxDispatcher.dispatchPendingEvents();
@@ -268,7 +286,7 @@ describe("Transactional Outbox Dispatcher (Atomic Claim, Dispatch, Retry)", () =
             status: "PENDING",
             lastError: "Redis connection refused",
           }),
-        })
+        }),
       );
     } finally {
       findManySpy.mockRestore();
@@ -288,8 +306,12 @@ describe("Transactional Outbox Dispatcher (Atomic Claim, Dispatch, Retry)", () =
       },
     ];
 
-    const findManySpy = vi.spyOn(prisma.outboxEvent, "findMany").mockResolvedValueOnce(pendingEvents as any);
-    const updateManySpy = vi.spyOn(prisma.outboxEvent, "updateMany").mockResolvedValue({ count: 1 });
+    const findManySpy = vi
+      .spyOn(prisma.outboxEvent, "findMany")
+      .mockResolvedValueOnce(pendingEvents as any);
+    const updateManySpy = vi
+      .spyOn(prisma.outboxEvent, "updateMany")
+      .mockResolvedValue({ count: 1 });
 
     const queueMod = await import("../jobs/queues/index.js");
     const enqueueSpy = vi.spyOn(queueMod, "enqueuePushNotification").mockResolvedValueOnce();
@@ -302,10 +324,12 @@ describe("Transactional Outbox Dispatcher (Atomic Claim, Dispatch, Retry)", () =
           data: expect.objectContaining({
             status: "PROCESSING",
             attempts: { increment: 1 },
-            claimToken: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/),
+            claimToken: expect.stringMatching(
+              /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+            ),
             leaseExpiresAt: expect.any(Date),
           }),
-        })
+        }),
       );
     } finally {
       findManySpy.mockRestore();
@@ -325,8 +349,11 @@ describe("Transactional Outbox Dispatcher (Atomic Claim, Dispatch, Retry)", () =
       },
     ];
 
-    const findManySpy = vi.spyOn(prisma.outboxEvent, "findMany").mockResolvedValueOnce(pendingEvents as any);
-    const updateManySpy = vi.spyOn(prisma.outboxEvent, "updateMany")
+    const findManySpy = vi
+      .spyOn(prisma.outboxEvent, "findMany")
+      .mockResolvedValueOnce(pendingEvents as any);
+    const updateManySpy = vi
+      .spyOn(prisma.outboxEvent, "updateMany")
       .mockResolvedValueOnce({ count: 1 })
       .mockResolvedValueOnce({ count: 0 });
 
@@ -359,8 +386,11 @@ describe("Transactional Outbox Dispatcher (Atomic Claim, Dispatch, Retry)", () =
       },
     ];
 
-    const findManySpy = vi.spyOn(prisma.outboxEvent, "findMany").mockResolvedValueOnce(staleEvents as any);
-    const updateManySpy = vi.spyOn(prisma.outboxEvent, "updateMany")
+    const findManySpy = vi
+      .spyOn(prisma.outboxEvent, "findMany")
+      .mockResolvedValueOnce(staleEvents as any);
+    const updateManySpy = vi
+      .spyOn(prisma.outboxEvent, "updateMany")
       .mockResolvedValueOnce({ count: 1 }) // evt_stale_1 recovered to PENDING
       .mockResolvedValueOnce({ count: 1 }); // evt_stale_max_attempts recovered to FAILED
 
@@ -371,13 +401,13 @@ describe("Transactional Outbox Dispatcher (Atomic Claim, Dispatch, Retry)", () =
         expect.objectContaining({
           where: expect.objectContaining({ id: "evt_stale_1", status: "PROCESSING" }),
           data: expect.objectContaining({ status: "PENDING" }),
-        })
+        }),
       );
       expect(updateManySpy).toHaveBeenCalledWith(
         expect.objectContaining({
           where: expect.objectContaining({ id: "evt_stale_max_attempts", status: "PROCESSING" }),
           data: expect.objectContaining({ status: "FAILED" }),
-        })
+        }),
       );
     } finally {
       findManySpy.mockRestore();
@@ -386,7 +416,9 @@ describe("Transactional Outbox Dispatcher (Atomic Claim, Dispatch, Retry)", () =
   });
 
   it("should start and stop the recurring outbox dispatcher loop gracefully", async () => {
-    const recoverSpy = vi.spyOn(outboxDispatcher, "recoverStaleProcessingEvents").mockResolvedValue(0);
+    const recoverSpy = vi
+      .spyOn(outboxDispatcher, "recoverStaleProcessingEvents")
+      .mockResolvedValue(0);
     const dispatchSpy = vi.spyOn(outboxDispatcher, "dispatchPendingEvents").mockResolvedValue(0);
 
     outboxDispatcher.start(50); // Fast interval for testing
@@ -416,7 +448,9 @@ describe("Delivery Dispatch Processor & Rider Lifecycle Constraints", () => {
       },
     };
 
-    const findDeliverySpy = vi.spyOn(prisma.delivery, "findUnique").mockResolvedValueOnce(delivery as any);
+    const findDeliverySpy = vi
+      .spyOn(prisma.delivery, "findUnique")
+      .mockResolvedValueOnce(delivery as any);
     const findRidersSpy = vi.spyOn(prisma.riderProfile, "findMany");
     const txSpy = vi.spyOn(prisma, "$transaction");
 
@@ -493,8 +527,12 @@ describe("Delivery Dispatch Processor & Rider Lifecycle Constraints", () => {
       },
     ];
 
-    const findDeliverySpy = vi.spyOn(prisma.delivery, "findUnique").mockResolvedValueOnce(delivery as any);
-    const findRidersSpy = vi.spyOn(prisma.riderProfile, "findMany").mockResolvedValueOnce(riders as any);
+    const findDeliverySpy = vi
+      .spyOn(prisma.delivery, "findUnique")
+      .mockResolvedValueOnce(delivery as any);
+    const findRidersSpy = vi
+      .spyOn(prisma.riderProfile, "findMany")
+      .mockResolvedValueOnce(riders as any);
 
     const txDeliveryUpdateManySpy = vi.fn().mockResolvedValue({ count: 1 });
     const txAssignmentEventSpy = vi.fn().mockResolvedValue({});
@@ -530,7 +568,7 @@ describe("Delivery Dispatch Processor & Rider Lifecycle Constraints", () => {
             riderId: "rider_eligible",
             status: "ASSIGNED",
           }),
-        })
+        }),
       );
     } finally {
       findDeliverySpy.mockRestore();
@@ -555,7 +593,9 @@ describe("Delivery Dispatch Processor & Rider Lifecycle Constraints", () => {
       },
     };
 
-    const findDeliverySpy = vi.spyOn(prisma.delivery, "findUnique").mockResolvedValueOnce(delivery as any);
+    const findDeliverySpy = vi
+      .spyOn(prisma.delivery, "findUnique")
+      .mockResolvedValueOnce(delivery as any);
     const findRidersSpy = vi.spyOn(prisma.riderProfile, "findMany").mockResolvedValueOnce([]); // No riders online
     const deliveryUpdateSpy = vi.spyOn(prisma.delivery, "update").mockResolvedValueOnce({} as any);
     const auditLogCreateSpy = vi.spyOn(prisma.auditLog, "create").mockResolvedValueOnce({} as any);
@@ -574,7 +614,7 @@ describe("Delivery Dispatch Processor & Rider Lifecycle Constraints", () => {
           data: expect.objectContaining({
             dispatchAttempts: 3,
           }),
-        })
+        }),
       );
 
       // Audit alert emitted for ops manual escalation
@@ -587,7 +627,7 @@ describe("Delivery Dispatch Processor & Rider Lifecycle Constraints", () => {
               alert: "DISPATCH_RETRY_EXHAUSTED",
             }),
           }),
-        })
+        }),
       );
     } finally {
       findDeliverySpy.mockRestore();
@@ -613,7 +653,9 @@ describe("Delivery Dispatch Processor & Rider Lifecycle Constraints", () => {
       },
     };
 
-    const findDeliverySpy = vi.spyOn(prisma.delivery, "findUnique").mockResolvedValueOnce(delivery as any);
+    const findDeliverySpy = vi
+      .spyOn(prisma.delivery, "findUnique")
+      .mockResolvedValueOnce(delivery as any);
     const findRidersSpy = vi.spyOn(prisma.riderProfile, "findMany").mockResolvedValueOnce([]); // No riders online
     const deliveryUpdateSpy = vi.spyOn(prisma.delivery, "update").mockResolvedValueOnce({} as any);
     const outboxCreateSpy = vi.spyOn(prisma.outboxEvent, "create").mockResolvedValueOnce({} as any);
@@ -635,7 +677,7 @@ describe("Delivery Dispatch Processor & Rider Lifecycle Constraints", () => {
       expect(deliveryUpdateSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({ dispatchAttempts: 1 }),
-        })
+        }),
       );
 
       // Verify Outbox event was created as single authoritative retry
@@ -647,7 +689,7 @@ describe("Delivery Dispatch Processor & Rider Lifecycle Constraints", () => {
             aggregateId: "del_single_retry",
             status: "PENDING",
           }),
-        })
+        }),
       );
 
       // Verify NO duplicate direct BullMQ enqueue happened
@@ -709,11 +751,19 @@ describe("Delivery Dispatch Processor & Rider Lifecycle Constraints", () => {
       },
     ];
 
-    const findDeliverySpy = vi.spyOn(prisma.delivery, "findUnique").mockResolvedValueOnce(delivery as any);
-    const findRidersSpy = vi.spyOn(prisma.riderProfile, "findMany").mockResolvedValueOnce(invalidRiders as any);
+    const findDeliverySpy = vi
+      .spyOn(prisma.delivery, "findUnique")
+      .mockResolvedValueOnce(delivery as any);
+    const findRidersSpy = vi
+      .spyOn(prisma.riderProfile, "findMany")
+      .mockResolvedValueOnce(invalidRiders as any);
     const deliveryUpdateSpy = vi.spyOn(prisma.delivery, "update").mockResolvedValueOnce({} as any);
-    const notificationFindSpy = vi.spyOn(prisma.notification, "findFirst").mockResolvedValueOnce(null);
-    const notificationCreateSpy = vi.spyOn(prisma.notification, "create").mockResolvedValueOnce({} as any);
+    const notificationFindSpy = vi
+      .spyOn(prisma.notification, "findFirst")
+      .mockResolvedValueOnce(null);
+    const notificationCreateSpy = vi
+      .spyOn(prisma.notification, "create")
+      .mockResolvedValueOnce({} as any);
     const outboxCreateSpy = vi.spyOn(prisma.outboxEvent, "create").mockResolvedValueOnce({} as any);
 
     try {
@@ -728,7 +778,7 @@ describe("Delivery Dispatch Processor & Rider Lifecycle Constraints", () => {
       expect(deliveryUpdateSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({ dispatchAttempts: 1 }),
-        })
+        }),
       );
     } finally {
       findDeliverySpy.mockRestore();
@@ -783,13 +833,18 @@ describe("Delivery Dispatch Processor & Rider Lifecycle Constraints", () => {
       },
     ];
 
-    const findDeliverySpy = vi.spyOn(prisma.delivery, "findUnique").mockResolvedValueOnce(delivery as any);
-    const findRidersSpy = vi.spyOn(prisma.riderProfile, "findMany").mockResolvedValueOnce(eligibleRiders as any);
+    const findDeliverySpy = vi
+      .spyOn(prisma.delivery, "findUnique")
+      .mockResolvedValueOnce(delivery as any);
+    const findRidersSpy = vi
+      .spyOn(prisma.riderProfile, "findMany")
+      .mockResolvedValueOnce(eligibleRiders as any);
 
     const txDeliveryUpdateManySpy = vi.fn().mockResolvedValue({ count: 1 });
 
     // Mock transaction: first rider claim returns count = 0 (taken), second rider claim returns count = 1 (won)
-    const txSpy = vi.spyOn(prisma, "$transaction")
+    const txSpy = vi
+      .spyOn(prisma, "$transaction")
       .mockImplementationOnce(async (cb: any) => {
         return cb({
           riderProfile: {
@@ -825,7 +880,7 @@ describe("Delivery Dispatch Processor & Rider Lifecycle Constraints", () => {
             riderId: "rider_second_available",
             status: "ASSIGNED",
           }),
-        })
+        }),
       );
     } finally {
       findDeliverySpy.mockRestore();
@@ -851,8 +906,13 @@ describe("Delivery Dispatch Processor & Rider Lifecycle Constraints", () => {
       order: { restaurantId: "rest_1" },
     };
 
-    const findRiderSpy = vi.spyOn(prisma.riderProfile, "findUnique").mockResolvedValueOnce(mockRider as any);
-    const findDeliverySpy = vi.spyOn(prisma.delivery, "findUnique").mockResolvedValueOnce(mockDelivery as any);
+    const findRiderSpy = vi
+      .spyOn(prisma.riderProfile, "findUnique")
+      .mockResolvedValueOnce(mockRider as any);
+    const findDeliverySpy = vi
+      .spyOn(prisma.delivery, "findUnique")
+      .mockResolvedValueOnce(mockDelivery as any);
+    vi.spyOn(ledgerService, "post").mockResolvedValue({ id: "ledger-delivery", status: "POSTED" });
 
     const txRiderProfileUpdateSpy = vi.fn().mockResolvedValue({});
     const txDeliveryCountSpy = vi.fn().mockResolvedValue(0);
@@ -863,9 +923,10 @@ describe("Delivery Dispatch Processor & Rider Lifecycle Constraints", () => {
           orderId: "ord_comp_1",
           status: "DELIVERED",
           deliveredAt: new Date(),
+          riderEarnings: "400.00",
           createdAt: new Date(),
           updatedAt: new Date(),
-          order: { id: "ord_comp_1", restaurant: {} },
+          order: { id: "ord_comp_1", orderNumber: "ORD-COMP-1", restaurant: {} },
         }),
         count: txDeliveryCountSpy,
       },
@@ -885,7 +946,7 @@ describe("Delivery Dispatch Processor & Rider Lifecycle Constraints", () => {
         expect.objectContaining({
           where: { id: "rider_comp_1" },
           data: { isAvailable: true },
-        })
+        }),
       );
     } finally {
       findRiderSpy.mockRestore();
@@ -895,7 +956,8 @@ describe("Delivery Dispatch Processor & Rider Lifecycle Constraints", () => {
   });
 
   it("should enforce shared rider eligibility validation rules", async () => {
-    const { validateRiderEligibility } = await import("../modules/delivery/delivery-eligibility.js");
+    const { validateRiderEligibility } =
+      await import("../modules/delivery/delivery-eligibility.js");
 
     const validRider = {
       status: "ACTIVE",
@@ -910,7 +972,9 @@ describe("Delivery Dispatch Processor & Rider Lifecycle Constraints", () => {
     expect(validateRiderEligibility(validRider).eligible).toBe(true);
 
     // Inactive status
-    expect(validateRiderEligibility({ ...validRider, status: "PENDING_APPROVAL" }).eligible).toBe(false);
+    expect(validateRiderEligibility({ ...validRider, status: "PENDING_APPROVAL" }).eligible).toBe(
+      false,
+    );
 
     // Offline
     expect(validateRiderEligibility({ ...validRider, isOnline: false }).eligible).toBe(false);
@@ -919,7 +983,9 @@ describe("Delivery Dispatch Processor & Rider Lifecycle Constraints", () => {
     expect(validateRiderEligibility({ ...validRider, isAvailable: false }).eligible).toBe(false);
 
     // Has active deliveries
-    expect(validateRiderEligibility({ ...validRider, activeDeliveryCount: 1 }).eligible).toBe(false);
+    expect(validateRiderEligibility({ ...validRider, activeDeliveryCount: 1 }).eligible).toBe(
+      false,
+    );
 
     // Missing coordinates
     expect(validateRiderEligibility({ ...validRider, lastLatitude: null }).eligible).toBe(false);
@@ -928,13 +994,25 @@ describe("Delivery Dispatch Processor & Rider Lifecycle Constraints", () => {
     expect(validateRiderEligibility({ ...validRider, lastLatitude: 95.0 }).eligible).toBe(false);
 
     // Missing location timestamp
-    expect(validateRiderEligibility({ ...validRider, lastLocationUpdatedAt: null }).eligible).toBe(false);
+    expect(validateRiderEligibility({ ...validRider, lastLocationUpdatedAt: null }).eligible).toBe(
+      false,
+    );
 
     // Future-dated timestamp (> 60s)
-    expect(validateRiderEligibility({ ...validRider, lastLocationUpdatedAt: new Date(Date.now() + 120000) }).eligible).toBe(false);
+    expect(
+      validateRiderEligibility({
+        ...validRider,
+        lastLocationUpdatedAt: new Date(Date.now() + 120000),
+      }).eligible,
+    ).toBe(false);
 
     // Stale timestamp (> 30m)
-    expect(validateRiderEligibility({ ...validRider, lastLocationUpdatedAt: new Date(Date.now() - 35 * 60 * 1000) }).eligible).toBe(false);
+    expect(
+      validateRiderEligibility({
+        ...validRider,
+        lastLocationUpdatedAt: new Date(Date.now() - 35 * 60 * 1000),
+      }).eligible,
+    ).toBe(false);
   });
 
   it("should refuse to restore rider availability if rider still has remaining active deliveries", async () => {
@@ -954,8 +1032,13 @@ describe("Delivery Dispatch Processor & Rider Lifecycle Constraints", () => {
       order: { restaurantId: "rest_1" },
     };
 
-    const findRiderSpy = vi.spyOn(prisma.riderProfile, "findUnique").mockResolvedValueOnce(mockRider as any);
-    const findDeliverySpy = vi.spyOn(prisma.delivery, "findUnique").mockResolvedValueOnce(mockDelivery as any);
+    const findRiderSpy = vi
+      .spyOn(prisma.riderProfile, "findUnique")
+      .mockResolvedValueOnce(mockRider as any);
+    const findDeliverySpy = vi
+      .spyOn(prisma.delivery, "findUnique")
+      .mockResolvedValueOnce(mockDelivery as any);
+    vi.spyOn(ledgerService, "post").mockResolvedValue({ id: "ledger-delivery", status: "POSTED" });
 
     const txRiderProfileUpdateSpy = vi.fn().mockResolvedValue({});
     const txDeliveryCountSpy = vi.fn().mockResolvedValue(1); // 1 remaining active delivery!
@@ -966,9 +1049,10 @@ describe("Delivery Dispatch Processor & Rider Lifecycle Constraints", () => {
           orderId: "ord_comp_first",
           status: "DELIVERED",
           deliveredAt: new Date(),
+          riderEarnings: "400.00",
           createdAt: new Date(),
           updatedAt: new Date(),
-          order: { id: "ord_comp_first", restaurant: {} },
+          order: { id: "ord_comp_first", orderNumber: "ORD-COMP-FIRST", restaurant: {} },
         }),
         count: txDeliveryCountSpy,
       },
@@ -1007,12 +1091,14 @@ describe("Delivery Dispatch Processor & Rider Lifecycle Constraints", () => {
       deliveries: [],
     };
 
-    const findRiderSpy = vi.spyOn(prisma.riderProfile, "findUnique").mockResolvedValueOnce(mockRiderOffline as any);
+    const findRiderSpy = vi
+      .spyOn(prisma.riderProfile, "findUnique")
+      .mockResolvedValueOnce(mockRiderOffline as any);
 
     try {
-      await expect(
-        deliveryService.acceptDelivery("usr_off", "del_any")
-      ).rejects.toThrow(/Rider is not eligible to accept delivery/i);
+      await expect(deliveryService.acceptDelivery("usr_off", "del_any")).rejects.toThrow(
+        /Rider is not eligible to accept delivery/i,
+      );
     } finally {
       findRiderSpy.mockRestore();
     }
@@ -1044,7 +1130,9 @@ describe("Expo Push Service & Token Maintenance", () => {
   });
 
   it("should deactivate unregistered device tokens when DeviceNotRegistered is reported", async () => {
-    const userDeviceUpdateSpy = vi.spyOn(prisma.userDevice, "updateMany").mockResolvedValueOnce({ count: 1 });
+    const userDeviceUpdateSpy = vi
+      .spyOn(prisma.userDevice, "updateMany")
+      .mockResolvedValueOnce({ count: 1 });
 
     try {
       await expoPushService.deactivateInvalidToken("ExponentPushToken[dead_token_123]");
@@ -1052,7 +1140,7 @@ describe("Expo Push Service & Token Maintenance", () => {
         expect.objectContaining({
           where: { expoPushToken: "ExponentPushToken[dead_token_123]" },
           data: { isActive: false },
-        })
+        }),
       );
     } finally {
       userDeviceUpdateSpy.mockRestore();
@@ -1064,16 +1152,20 @@ describe("Expo Push Service & Token Maintenance", () => {
     expect(receipts["rcpt_1"]).toBeDefined();
     expect(receipts["rcpt_1"].status).toBe("ok");
 
-    const userDeviceUpdateSpy = vi.spyOn(prisma.userDevice, "updateMany").mockResolvedValue({ count: 1 });
-    const getReceiptsSpy = vi.spyOn(expoPushService, "getPushNotificationReceipts").mockResolvedValueOnce({
-      rcpt_dead: {
-        status: "error",
-        details: { error: "DeviceNotRegistered" },
-      },
-      rcpt_active: {
-        status: "ok",
-      },
-    });
+    const userDeviceUpdateSpy = vi
+      .spyOn(prisma.userDevice, "updateMany")
+      .mockResolvedValue({ count: 1 });
+    const getReceiptsSpy = vi
+      .spyOn(expoPushService, "getPushNotificationReceipts")
+      .mockResolvedValueOnce({
+        rcpt_dead: {
+          status: "error",
+          details: { error: "DeviceNotRegistered" },
+        },
+        rcpt_active: {
+          status: "ok",
+        },
+      });
 
     try {
       const summary = await expoPushService.processReceiptsAndDeactivateInvalid([
@@ -1087,7 +1179,7 @@ describe("Expo Push Service & Token Maintenance", () => {
         expect.objectContaining({
           where: { expoPushToken: "ExponentPushToken[unregistered_device]" },
           data: { isActive: false },
-        })
+        }),
       );
     } finally {
       getReceiptsSpy.mockRestore();
@@ -1101,30 +1193,36 @@ describe("Expo Push Service & Token Maintenance", () => {
       {
         id: "deliv_ok",
         ticketId: "rcpt_success_123",
-        pushToken: "ExponentPushToken[user_ok]",
+        expoPushToken: "ExponentPushToken[user_ok]",
         status: "SUBMITTED",
         createdAt: pastDate,
       },
       {
         id: "deliv_dead",
         ticketId: "rcpt_dead_456",
-        pushToken: "ExponentPushToken[user_dead]",
+        expoPushToken: "ExponentPushToken[user_dead]",
         status: "SUBMITTED",
         createdAt: pastDate,
       },
     ];
 
-    const findManySpy = vi.spyOn(prisma.notificationDelivery, "findMany").mockResolvedValueOnce(pendingDeliveries as any);
+    const findManySpy = vi
+      .spyOn(prisma.notificationDelivery, "findMany")
+      .mockResolvedValueOnce(pendingDeliveries as any);
     const updateSpy = vi.spyOn(prisma.notificationDelivery, "update").mockResolvedValue({} as any);
-    const userDeviceUpdateSpy = vi.spyOn(prisma.userDevice, "updateMany").mockResolvedValue({ count: 1 });
+    const userDeviceUpdateSpy = vi
+      .spyOn(prisma.userDevice, "updateMany")
+      .mockResolvedValue({ count: 1 });
 
-    const getReceiptsSpy = vi.spyOn(expoPushService, "getPushNotificationReceipts").mockResolvedValueOnce({
-      rcpt_success_123: { status: "ok" },
-      rcpt_dead_456: {
-        status: "error",
-        details: { error: "DeviceNotRegistered" },
-      },
-    });
+    const getReceiptsSpy = vi
+      .spyOn(expoPushService, "getPushNotificationReceipts")
+      .mockResolvedValueOnce({
+        rcpt_success_123: { status: "ok" },
+        rcpt_dead_456: {
+          status: "error",
+          details: { error: "DeviceNotRegistered" },
+        },
+      });
 
     try {
       const summary = await expoPushService.pollAndReconcileReceipts(15 * 60 * 1000);
@@ -1135,16 +1233,16 @@ describe("Expo Push Service & Token Maintenance", () => {
       expect(updateSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           where: { id: "deliv_ok" },
-          data: expect.objectContaining({ status: "DELIVERED", receiptId: "rcpt_success_123" }),
-        })
+          data: expect.objectContaining({ status: "DELIVERED", receiptStatus: "ok" }),
+        }),
       );
 
       // Verify failed delivery was marked FAILED
       expect(updateSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           where: { id: "deliv_dead" },
-          data: expect.objectContaining({ status: "FAILED", receiptId: "rcpt_dead_456" }),
-        })
+          data: expect.objectContaining({ status: "FAILED", receiptStatus: "error" }),
+        }),
       );
 
       // Verify unregistered device was deactivated
@@ -1152,7 +1250,7 @@ describe("Expo Push Service & Token Maintenance", () => {
         expect.objectContaining({
           where: { expoPushToken: "ExponentPushToken[user_dead]" },
           data: { isActive: false },
-        })
+        }),
       );
     } finally {
       findManySpy.mockRestore();
@@ -1163,7 +1261,9 @@ describe("Expo Push Service & Token Maintenance", () => {
   });
 
   it("should start and stop the recurring receipt poller loop gracefully", async () => {
-    const pollSpy = vi.spyOn(expoPushService, "pollAndReconcileReceipts").mockResolvedValue({ reconciled: 0, failed: 0 });
+    const pollSpy = vi
+      .spyOn(expoPushService, "pollAndReconcileReceipts")
+      .mockResolvedValue({ reconciled: 0, failed: 0 });
 
     expoPushService.startReceiptPoller(50);
     await new Promise((resolve) => setTimeout(resolve, 80));

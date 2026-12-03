@@ -1,11 +1,8 @@
 import { prisma } from "../../database/prisma.js";
-import {
-  BadRequestError,
-  NotFoundError,
-  ForbiddenError,
-} from "../../common/errors/api-error.js";
-import { formatCurrency } from "../../utils/money.js";
+import { BadRequestError, NotFoundError, ForbiddenError } from "../../common/errors/api-error.js";
+import { formatCurrency, toMinorNumber, toMinorUnits } from "../../utils/money.js";
 import { validateRiderEligibility } from "./delivery-eligibility.js";
+import { ledgerService } from "../ledger/ledger.service.js";
 import { assertNigerianCoordinates } from "../locations/nigeria-bounds.js";
 import type {
   UpdateRiderStatusDto,
@@ -38,14 +35,14 @@ interface DeliveryWithOrder {
 }
 
 function serializeDelivery(delivery: DeliveryWithOrder): DeliveryResponseDto {
-  const riderEarningsMinor = Math.round(Number(delivery.riderEarnings) * 100);
+  const riderEarningsMinor = toMinorNumber(delivery.riderEarnings);
   const deliveryFeeMinor =
     delivery.deliveryFee !== undefined && delivery.deliveryFee !== null
-      ? Math.round(Number(delivery.deliveryFee) * 100)
+      ? toMinorNumber(delivery.deliveryFee)
       : undefined;
   const deliveryCommissionMinor =
     delivery.choviaCommission !== undefined && delivery.choviaCommission !== null
-      ? Math.round(Number(delivery.choviaCommission) * 100)
+      ? toMinorNumber(delivery.choviaCommission)
       : undefined;
 
   return {
@@ -138,7 +135,7 @@ export class DeliveryService {
 
   async updateRiderStatus(
     userId: string,
-    dto: UpdateRiderStatusDto
+    dto: UpdateRiderStatusDto,
   ): Promise<RiderStatusResponseDto> {
     const rider = await this.getRiderProfile(userId);
     const targetOnline = dto.isOnline ?? dto.status === "ACTIVE";
@@ -146,7 +143,7 @@ export class DeliveryService {
     if (targetOnline) {
       if (rider.status !== "ACTIVE") {
         throw new ForbiddenError(
-          `Your rider account is ${rider.status}. Complete KYC approval before going online.`
+          `Your rider account is ${rider.status}. Complete KYC approval before going online.`,
         );
       }
 
@@ -157,13 +154,13 @@ export class DeliveryService {
         !Number.isFinite(dto.longitude)
       ) {
         throw new BadRequestError(
-          "Valid GPS coordinates (latitude and longitude) are required to go online"
+          "Valid GPS coordinates (latitude and longitude) are required to go online",
         );
       }
 
       assertNigerianCoordinates(
         { latitude: dto.latitude, longitude: dto.longitude },
-        "rider status"
+        "rider status",
       );
 
       const hasActiveDelivery = rider.deliveries.length > 0;
@@ -220,16 +217,18 @@ export class DeliveryService {
 
   async updateRiderLocation(
     userId: string,
-    dto: UpdateRiderLocationDto
+    dto: UpdateRiderLocationDto,
   ): Promise<RiderStatusResponseDto> {
     const rider = await this.getRiderProfile(userId);
     if (rider.status !== "ACTIVE") {
-      throw new ForbiddenError(`Cannot update location while rider profile status is ${rider.status}`);
+      throw new ForbiddenError(
+        `Cannot update location while rider profile status is ${rider.status}`,
+      );
     }
 
     assertNigerianCoordinates(
       { latitude: dto.latitude, longitude: dto.longitude },
-      "rider location"
+      "rider location",
     );
 
     const updated = await prisma.riderProfile.update({
@@ -257,7 +256,7 @@ export class DeliveryService {
     const rider = await this.getRiderProfile(userId);
     if (rider.status !== "ACTIVE") {
       throw new ForbiddenError(
-        `Rider account status is ${rider.status}. Only approved ACTIVE riders can view open deliveries.`
+        `Rider account status is ${rider.status}. Only approved ACTIVE riders can view open deliveries.`,
       );
     }
 
@@ -302,7 +301,7 @@ export class DeliveryService {
 
   async getDeliveryHistory(
     userId: string,
-    query: ListRiderDeliveryHistoryQueryDto
+    query: ListRiderDeliveryHistoryQueryDto,
   ): Promise<PaginatedRiderDeliveryHistoryDto> {
     const rider = await this.getRiderProfile(userId);
 
@@ -331,9 +330,7 @@ export class DeliveryService {
       }),
     ]);
 
-    const totalEarningsMinor = Math.round(
-      Number(earningsAggregate._sum.riderEarnings ?? 0) * 100
-    );
+    const totalEarningsMinor = toMinorNumber(earningsAggregate._sum.riderEarnings ?? "0");
 
     return {
       items: deliveries.map(serializeDelivery),
@@ -489,6 +486,37 @@ export class DeliveryService {
         },
       });
 
+      const earningsMinor = toMinorUnits(d.riderEarnings);
+      if (earningsMinor > 0n) {
+        await ledgerService.post(
+          {
+            idempotencyKey: `delivery:${d.id}:rider-earnings`,
+            externalReference: d.orderId,
+            currency: "NGN",
+            description: `Release rider earnings for delivered order ${d.order.orderNumber}`,
+            metadata: { deliveryId: d.id, orderId: d.orderId },
+            entries: [
+              {
+                ownerType: "PLATFORM",
+                category: "RIDER_PENDING",
+                normalSide: "CREDIT",
+                side: "DEBIT",
+                amountMinor: earningsMinor,
+              },
+              {
+                ownerType: "RIDER",
+                ownerId: userId,
+                category: "RIDER_AVAILABLE",
+                normalSide: "CREDIT",
+                side: "CREDIT",
+                amountMinor: earningsMinor,
+              },
+            ],
+          },
+          tx,
+        );
+      }
+
       await tx.orderStatusHistory.create({
         data: {
           orderId: delivery.orderId,
@@ -584,7 +612,7 @@ export class DeliveryService {
   async trackDelivery(
     orderId: string,
     userId: string,
-    userRole: string
+    userRole: string,
   ): Promise<DeliveryTrackingResponseDto> {
     const order = await prisma.order.findUnique({
       where: { id: orderId },

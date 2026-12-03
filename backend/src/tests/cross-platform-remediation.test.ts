@@ -164,6 +164,7 @@ describe("CHOVIA Cross-Platform Remediation Verification Suite", () => {
 
       vi.spyOn(prisma, "$transaction").mockImplementation(async (callback: any) => {
         const tx = {
+          $queryRaw: vi.fn(async () => []),
           order: {
             findUnique: vi.fn().mockResolvedValue(null),
             create: vi.fn().mockImplementation(async ({ data }: any) => {
@@ -206,7 +207,23 @@ describe("CHOVIA Cross-Platform Remediation Verification Suite", () => {
           cartItem: { deleteMany: vi.fn().mockResolvedValue({ count: 2 }) },
           cart: { update: vi.fn().mockResolvedValue({}) },
           delivery: { create: vi.fn().mockResolvedValue({}) },
-          payment: { create: vi.fn().mockResolvedValue({}) },
+          payment: {
+            create: vi.fn().mockResolvedValue({}),
+            upsert: vi.fn(async ({ create }: { create: Record<string, unknown> }) => ({
+              id: "pay-1",
+              ...create,
+            })),
+          },
+          paymentAttempt: {
+            count: vi.fn().mockResolvedValue(0),
+            create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({
+              id: "attempt-1",
+              ...data,
+            })),
+          },
+          commissionConfig: {
+            findFirst: vi.fn().mockResolvedValue(null),
+          },
         };
         return callback(tx);
       });
@@ -216,6 +233,7 @@ describe("CHOVIA Cross-Platform Remediation Verification Suite", () => {
       __setCustomerPlatformFeeEnabledForTest(false);
       const captured: any[] = [];
       mockVerifiedOrderFlow(captured);
+      vi.spyOn(prisma.paymentAttempt, "update").mockResolvedValue({} as any);
 
       const cartQuote = await cartService.getCart(customerUserId, addressId);
       expect(cartQuote.pricing.subtotalMinor).toBe(760_000);
@@ -280,7 +298,7 @@ describe("CHOVIA Cross-Platform Remediation Verification Suite", () => {
       expect(paystackSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           amountMinor: 810_000,
-        })
+        }),
       );
     });
 
@@ -288,6 +306,7 @@ describe("CHOVIA Cross-Platform Remediation Verification Suite", () => {
       __setCustomerPlatformFeeEnabledForTest(true);
       const captured: any[] = [];
       mockVerifiedOrderFlow(captured);
+      vi.spyOn(prisma.paymentAttempt, "update").mockResolvedValue({} as any);
 
       const cartQuote = await cartService.getCart(customerUserId, addressId);
       expect(cartQuote.pricing.subtotalMinor).toBe(760_000);
@@ -346,7 +365,7 @@ describe("CHOVIA Cross-Platform Remediation Verification Suite", () => {
       expect(paystackSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           amountMinor: 832_800,
-        })
+        }),
       );
     });
 
@@ -412,13 +431,13 @@ describe("CHOVIA Cross-Platform Remediation Verification Suite", () => {
       await expect(
         usersService.updateProfile(userId, {
           avatarPublicId: `chovia/avatars/${otherUserId}/avatar_123`,
-        })
+        }),
       ).rejects.toThrow(BadRequestError);
 
       await expect(
         usersService.updateProfile(userId, {
           image: `https://res.cloudinary.com/demo/image/upload/v1/chovia/avatars/${otherUserId}/avatar.jpg`,
-        })
+        }),
       ).rejects.toThrow(ForbiddenError);
     });
 
@@ -462,10 +481,10 @@ describe("CHOVIA Cross-Platform Remediation Verification Suite", () => {
       expect(verifySpy).toHaveBeenCalledWith(
         `chovia/avatars/${userId}/avatar_1`,
         "avatars",
-        userId
+        userId,
       );
       expect(updated.image).toBe(
-        `https://res.cloudinary.com/chovia-cloud/image/upload/v1/chovia/avatars/${userId}/avatar_1.webp`
+        `https://res.cloudinary.com/chovia-cloud/image/upload/v1/chovia/avatars/${userId}/avatar_1.webp`,
       );
     });
   });
@@ -474,15 +493,15 @@ describe("CHOVIA Cross-Platform Remediation Verification Suite", () => {
     it("enforces strict Nigeria bounding box on coordinates and addresses", async () => {
       // Lagos passes
       expect(() =>
-        assertNigerianCoordinates({ latitude: 6.5244, longitude: 3.3792 }, "test point")
+        assertNigerianCoordinates({ latitude: 6.5244, longitude: 3.3792 }, "test point"),
       ).not.toThrow();
       // London fails
       expect(() =>
-        assertNigerianCoordinates({ latitude: 51.5074, longitude: -0.1278 }, "test point")
+        assertNigerianCoordinates({ latitude: 51.5074, longitude: -0.1278 }, "test point"),
       ).toThrow(BadRequestError);
       // Accra fails (west of minLng)
       expect(() =>
-        assertNigerianCoordinates({ latitude: 5.6037, longitude: -0.187 }, "test point")
+        assertNigerianCoordinates({ latitude: 5.6037, longitude: -0.187 }, "test point"),
       ).toThrow(BadRequestError);
       expect(NIGERIA_BOUNDS.minLat).toBeGreaterThan(0);
       expect(NIGERIA_BOUNDS.maxLat).toBeLessThan(15);
@@ -494,7 +513,7 @@ describe("CHOVIA Cross-Platform Remediation Verification Suite", () => {
           latitude: 51.5074,
           longitude: -0.1278,
           isDefault: false,
-        })
+        }),
       ).rejects.toThrow(BadRequestError);
     });
 
@@ -519,7 +538,7 @@ describe("CHOVIA Cross-Platform Remediation Verification Suite", () => {
         deliveryService.updateRiderLocation(riderUserId, {
           latitude: 40.7128,
           longitude: -74.006,
-        })
+        }),
       ).rejects.toThrow(BadRequestError);
     });
 
@@ -555,7 +574,7 @@ describe("CHOVIA Cross-Platform Remediation Verification Suite", () => {
       cpSpy.mockResolvedValueOnce({ id: intruderProfileId } as any);
 
       await expect(
-        deliveryService.trackDelivery(orderId, intruderUserId, "CUSTOMER")
+        deliveryService.trackDelivery(orderId, intruderUserId, "CUSTOMER"),
       ).rejects.toThrow(ForbiddenError);
 
       cpSpy.mockResolvedValueOnce({ id: ownerProfileId } as any);
@@ -591,7 +610,7 @@ describe("CHOVIA Cross-Platform Remediation Verification Suite", () => {
           latitude: 6.6018,
           longitude: 3.3515,
           maxDeliveryDistanceKm: 10,
-        })
+        }),
       ).rejects.toThrow(ConflictError);
     });
 
@@ -662,7 +681,7 @@ describe("CHOVIA Cross-Platform Remediation Verification Suite", () => {
       await expect(
         restaurantsService.update(restaurantId, ownerId, "RESTAURANT_STAFF", {
           name: "Renamed Without Approval",
-        })
+        }),
       ).rejects.toThrow(ForbiddenError);
 
       vi.spyOn(prisma.restaurantStaffMembership, "findUnique").mockResolvedValue({
@@ -675,7 +694,7 @@ describe("CHOVIA Cross-Platform Remediation Verification Suite", () => {
       } as any);
 
       await expect(
-        restaurantStaffService.revokeMembership(restaurantId, "mem-owner-1")
+        restaurantStaffService.revokeMembership(restaurantId, "mem-owner-1"),
       ).rejects.toThrow(ForbiddenError);
     });
 
@@ -769,7 +788,7 @@ describe("CHOVIA Cross-Platform Remediation Verification Suite", () => {
             name: "Buka Kitchen Express",
             email: "express@chovia.app",
           }),
-        })
+        }),
       );
       expect(userUpdateSpy).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -778,7 +797,7 @@ describe("CHOVIA Cross-Platform Remediation Verification Suite", () => {
             emailVerified: false,
             emailVerifiedAt: null,
           }),
-        })
+        }),
       );
       expect(auditSpy).toHaveBeenCalledTimes(1);
       expect(notifSpy).toHaveBeenCalledTimes(1);
@@ -799,7 +818,7 @@ describe("CHOVIA Cross-Platform Remediation Verification Suite", () => {
           "chef@buka.ng",
           "Buka Kitchen",
           "RESTAURANT_STAFF",
-          "tok_secret_123"
+          "tok_secret_123",
         );
       } finally {
         (env as any).RESTAURANT_PORTAL_URL = originalPortalUrl;
@@ -808,7 +827,7 @@ describe("CHOVIA Cross-Platform Remediation Verification Suite", () => {
       expect(sendSpy).toHaveBeenCalledTimes(1);
       const emailArgs = sendSpy.mock.calls[0]?.[0];
       expect(emailArgs?.text).toContain(
-        "http://192.168.1.42:3001/invite/accept?token=tok_secret_123&email=chef%40buka.ng"
+        "http://192.168.1.42:3001/invite/accept?token=tok_secret_123&email=chef%40buka.ng",
       );
     });
 
@@ -840,7 +859,7 @@ describe("CHOVIA Cross-Platform Remediation Verification Suite", () => {
               passwordHash: realHash,
             }),
           },
-        })
+        }),
       );
 
       await expect(
@@ -851,7 +870,7 @@ describe("CHOVIA Cross-Platform Remediation Verification Suite", () => {
           lastName: "Test",
           phone: "+2348011112222",
           password: "NewAttackerPassword123!",
-        })
+        }),
       ).rejects.toThrow(ConflictError);
 
       // 2. Existing RESTAURANT_STAFF with wrong password cannot overwrite password
@@ -865,7 +884,7 @@ describe("CHOVIA Cross-Platform Remediation Verification Suite", () => {
               passwordHash: realHash,
             }),
           },
-        })
+        }),
       );
 
       await expect(
@@ -876,7 +895,7 @@ describe("CHOVIA Cross-Platform Remediation Verification Suite", () => {
           lastName: "User",
           phone: "+2348011112222",
           password: "WrongPassword123!",
-        })
+        }),
       ).rejects.toThrow(UnauthorizedError);
     });
   });

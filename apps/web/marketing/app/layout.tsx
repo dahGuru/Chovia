@@ -18,6 +18,19 @@ export const metadata: Metadata = {
   title: "CHOVIA — Food around you. Made easy.",
   description:
     "CHOVIA connects neighborhood kitchens, verified delivery riders, and hungry customers through one reliable local food-delivery platform.",
+  openGraph: {
+    title: "CHOVIA — Food around you. Made easy.",
+    description:
+      "Discover local restaurants, follow kitchen and delivery updates, and explore the CHOVIA partner platform.",
+    type: "website",
+    locale: "en_NG",
+  },
+  twitter: {
+    card: "summary",
+    title: "CHOVIA — Food around you. Made easy.",
+    description:
+      "Discover local restaurants, follow kitchen and delivery updates, and explore the CHOVIA partner platform.",
+  },
 };
 
 export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {

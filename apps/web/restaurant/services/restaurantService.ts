@@ -105,4 +105,79 @@ export const restaurantService = {
     );
     return data;
   },
+
+  async listSettlements(restaurantId: string, page = 1, limit = 20) {
+    const { data } = await api.get<{
+      items: Array<{
+        id: string;
+        periodStart: string;
+        periodEnd: string;
+        grossMinor: number;
+        commissionMinor: number;
+        adjustmentMinor: number;
+        netPayableMinor: number;
+        currency: string;
+        status: string;
+        payoutReference: string | null;
+        reviewReason: string | null;
+        failureReason: string | null;
+        completedAt: string | null;
+        createdAt: string;
+        lineCount?: number;
+      }>;
+      total: number;
+      page: number;
+      limit: number;
+      totalPages: number;
+    }>(`/restaurants/${restaurantId}/settlements`, { params: { page, limit } });
+    return data;
+  },
+
+  async getSettlementDetail(restaurantId: string, settlementId: string) {
+    const { data } = await api.get<{
+      id: string;
+      periodStart: string;
+      periodEnd: string;
+      grossMinor: number;
+      commissionMinor: number;
+      netPayableMinor: number;
+      status: string;
+      payoutReference: string | null;
+      lines?: Array<{
+        id: string;
+        orderId: string;
+        orderNumber?: string;
+        grossMinor: number;
+        commissionMinor: number;
+        netPayableMinor: number;
+      }>;
+    }>(`/restaurants/${restaurantId}/settlements/${settlementId}`);
+    return data;
+  },
+
+  async listBankAccounts(restaurantId: string) {
+    const { data } = await api.get<{
+      accounts: Array<{
+        id: string;
+        bankName: string;
+        accountNumber: string;
+        accountName: string | null;
+        isDefault: boolean;
+        status: string;
+        createdAt: string;
+      }>;
+    }>(`/restaurants/${restaurantId}/bank-accounts`);
+    return data.accounts;
+  },
+
+  async addBankAccount(
+    restaurantId: string,
+    payload: { bankCode: string; accountNumber: string },
+    idempotencyKey: string
+  ) {
+    const { data } = await api.post(`/restaurants/${restaurantId}/bank-accounts`, payload, {
+      headers: { "Idempotency-Key": idempotencyKey },
+    });
+    return data;
+  },
 };

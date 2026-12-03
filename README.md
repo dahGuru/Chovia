@@ -34,16 +34,16 @@ The repository is a **Modular Monolith + Monorepo** managed with **pnpm** and **
 
 ## Architecture
 
-| Area | Decision |
-| --- | --- |
-| Overall architecture | Modular Monolith |
-| Repository | Monorepo (pnpm workspaces + Turborepo) |
-| API style | REST + JSON, documented with OpenAPI 3.1 |
-| Database | PostgreSQL 18 (Neon) with PostGIS |
-| ORM | Prisma ORM 7 with `@prisma/adapter-pg` |
-| Auth | JWT access tokens + database-backed refresh-token sessions, bcrypt passwords |
-| Validation | Zod 4 on the backend and web, Zod 3 on mobile |
-| Cache / queues | Redis (`ioredis`) and BullMQ |
+| Area                 | Decision                                                                     |
+| -------------------- | ---------------------------------------------------------------------------- |
+| Overall architecture | Modular Monolith                                                             |
+| Repository           | Monorepo (pnpm workspaces + Turborepo)                                       |
+| API style            | REST + JSON, documented with OpenAPI 3.1                                     |
+| Database             | PostgreSQL 18 (Neon) with PostGIS                                            |
+| ORM                  | Prisma ORM 7 with `@prisma/adapter-pg`                                       |
+| Auth                 | JWT access tokens + database-backed refresh-token sessions, bcrypt passwords |
+| Validation           | Zod 4 on the backend and web, Zod 3 on mobile                                |
+| Cache / queues       | Redis (`ioredis`) and BullMQ                                                 |
 
 Key principles:
 
@@ -179,20 +179,20 @@ Interactive API docs: `http://localhost:4000/api/docs` (raw spec at `/api/docs/j
 
 Root scripts (run from the repository root):
 
-| Command | Description |
-| --- | --- |
-| `pnpm dev` | Start all apps in dev mode via Turborepo |
-| `pnpm build` | Build all packages and apps |
-| `pnpm start` | Start built apps |
-| `pnpm lint` | ESLint across workspaces |
-| `pnpm typecheck` | `tsc --noEmit` across workspaces |
-| `pnpm test` | Vitest across workspaces |
-| `pnpm e2e` | Playwright end-to-end tests |
-| `pnpm clean` | Remove build artifacts |
-| `pnpm format` / `pnpm format:check` | Prettier write / check |
-| `pnpm db:validate` | Validate the Prisma schema |
-| `pnpm db:format` | Format the Prisma schema |
-| `pnpm db:generate` | Generate the Prisma client |
+| Command                             | Description                              |
+| ----------------------------------- | ---------------------------------------- |
+| `pnpm dev`                          | Start all apps in dev mode via Turborepo |
+| `pnpm build`                        | Build all packages and apps              |
+| `pnpm start`                        | Start built apps                         |
+| `pnpm lint`                         | ESLint across workspaces                 |
+| `pnpm typecheck`                    | `tsc --noEmit` across workspaces         |
+| `pnpm test`                         | Vitest across workspaces                 |
+| `pnpm e2e`                          | Playwright end-to-end tests              |
+| `pnpm clean`                        | Remove build artifacts                   |
+| `pnpm format` / `pnpm format:check` | Prettier write / check                   |
+| `pnpm db:validate`                  | Validate the Prisma schema               |
+| `pnpm db:format`                    | Format the Prisma schema                 |
+| `pnpm db:generate`                  | Generate the Prisma client               |
 
 Backend scripts (`@chovia/backend`): `dev`, `worker`, `build`, `start`, `lint`, `typecheck`, `test`, `openapi:generate`, `clean`.
 
@@ -200,19 +200,19 @@ Backend scripts (`@chovia/backend`): `dev`, `worker`, `build`, `start`, `lint`, 
 
 Variable **names** only; values must stay local. Validation lives in `backend/src/config/env.ts`, and production/staging apply stricter rules (no mock integrations, no localhost database/Redis, distinct non-default secrets, live Paystack key, Sentry DSN required, and so on).
 
-| Group | Variables |
-| --- | --- |
-| Runtime | `NODE_ENV` (`development`, `test`, `staging`, `production`), `HOST`, `PORT`, `FRONTEND_URL`, `CORS_ORIGIN` |
-| Database / cache | `DATABASE_URL`, `DIRECT_URL`, `REDIS_URL` |
-| Auth | `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `JWT_ACCESS_EXPIRES_IN`, `JWT_REFRESH_EXPIRES_IN_DAYS` |
-| OTP | `OTP_HMAC_SECRET`, `OTP_EXPIRES_IN_MINUTES` |
-| Integrations | `MOCK_INTEGRATIONS` |
-| Paystack | `PAYSTACK_SECRET_KEY`, `PAYSTACK_PUBLIC_KEY`, `PAYSTACK_WEBHOOK_SECRET` |
-| Cloudinary | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` |
-| Email | `RESEND_API_KEY`, `EMAIL_FROM` |
-| Monitoring | `SENTRY_DSN`, `SENTRY_ENVIRONMENT` |
-| Google Maps | `GOOGLE_MAPS_API_KEY`, `GOOGLE_MAPS_USE_ROUTES_API` |
-| Push | `EXPO_ACCESS_TOKEN` (read directly from `process.env`) |
+| Group            | Variables                                                                                                  |
+| ---------------- | ---------------------------------------------------------------------------------------------------------- |
+| Runtime          | `NODE_ENV` (`development`, `test`, `staging`, `production`), `HOST`, `PORT`, `FRONTEND_URL`, `CORS_ORIGIN` |
+| Database / cache | `DATABASE_URL`, `DIRECT_URL`, `REDIS_URL`                                                                  |
+| Auth             | `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `JWT_ACCESS_EXPIRES_IN`, `JWT_REFRESH_EXPIRES_IN_DAYS`          |
+| OTP              | `OTP_HMAC_SECRET`, `OTP_EXPIRES_IN_MINUTES`                                                                |
+| Integrations     | `MOCK_INTEGRATIONS`                                                                                        |
+| Paystack         | `PAYSTACK_SECRET_KEY`, `PAYSTACK_PUBLIC_KEY`                                                               |
+| Cloudinary       | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`                                     |
+| Email            | `RESEND_API_KEY`, `EMAIL_FROM`                                                                             |
+| Monitoring       | `SENTRY_DSN`, `SENTRY_ENVIRONMENT`                                                                         |
+| Google Maps      | `GOOGLE_MAPS_API_KEY`, `GOOGLE_MAPS_USE_ROUTES_API`                                                        |
+| Push             | `EXPO_ACCESS_TOKEN` (read directly from `process.env`)                                                     |
 
 With `MOCK_INTEGRATIONS=true` (development/test only) Paystack, Google Maps, Cloudinary and email run in offline mock mode, and BullMQ queues/workers are bypassed.
 
@@ -267,27 +267,33 @@ Defined in `backend/src/utils/money.ts` and `modules/orders`:
 Base URL: `http://localhost:4000/api/v1`. Protected routes require `Authorization: Bearer <access_token>`. Errors share one envelope:
 
 ```json
-{ "statusCode": 400, "code": "VALIDATION_ERROR", "message": "Request validation failed", "details": [], "timestamp": "..." }
+{
+  "statusCode": 400,
+  "code": "VALIDATION_ERROR",
+  "message": "Request validation failed",
+  "details": [],
+  "timestamp": "..."
+}
 ```
 
 Routes as registered in code:
 
-| Module | Routes |
-| --- | --- |
-| Auth `/auth` | `POST /register`, `POST /login`, `POST /refresh`, `POST /logout`, `POST /verify-email/request`, `POST /verify-email/verify`, `POST /password-reset/request`, `POST /password-reset/verify`, `POST /password-reset/complete`, `GET /me` |
-| Users `/users` | `GET`/`PATCH /profile`, `GET`/`POST /devices`, `DELETE /devices/:deviceId`, `POST /upload-signature`, `POST /upload-image`, `POST /verify-upload` |
-| Restaurants `/restaurants` | `GET /`, `GET /:id`, `POST /`, `PATCH /:id`, `PATCH /:id/availability` |
-| Staff `/staff` | `POST /invitations/accept`, `POST /restaurants/:restaurantId/staff/invite`, `GET /restaurants/:restaurantId/staff`, `DELETE /restaurants/:restaurantId/staff/:staffId` |
-| Menu (root) | `GET /restaurants/:restaurantId/menu`, `POST /restaurants/:restaurantId/categories`, `PATCH`/`DELETE /restaurants/:restaurantId/categories/:categoryId`, `POST /restaurants/:restaurantId/items`, `PATCH`/`DELETE /restaurants/:restaurantId/items/:itemId`, `PATCH /restaurants/:restaurantId/items/:itemId/availability` |
-| Addresses `/addresses` | `GET /`, `POST /`, `PATCH /:id`, `PATCH /:id/default`, `DELETE /:id` |
-| Cart `/cart` | `GET /`, `POST /items`, `PATCH /items/:id`, `DELETE /items/:id`, `DELETE /` |
-| Orders `/orders` | `POST /checkout`, `GET /`, `GET /:id`, `POST /:id/cancel`, `POST /:id/accept`, `POST /:id/ready`, `POST /:id/reject` |
-| Payments `/payments` | `POST /initialize`, `GET /verify/:reference`, `POST /webhook`, `POST /refund` |
-| Delivery (root) | `PATCH /riders/status`, `GET /riders/deliveries/available`, `POST /riders/deliveries/:deliveryId/accept`, `.../pickup`, `.../complete`, `GET /deliveries/:orderId/track` |
-| Notifications `/notifications` | `GET /`, `PATCH /:id/read`, `PATCH /read-all` |
-| Pricing `/pricing` | `POST /estimate`, `GET /configs` |
-| Favorites `/favorites` | `GET /`, `POST /:menuItemId` |
-| Admin `/admin` | `GET /metrics`, `PATCH /restaurants/:id/status`, `PATCH /riders/:id/status`, `GET /audit-logs` |
+| Module                         | Routes                                                                                                                                                                                                                                                                                                                     |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Auth `/auth`                   | `POST /register`, `POST /login`, `POST /refresh`, `POST /logout`, `POST /verify-email/request`, `POST /verify-email/verify`, `POST /password-reset/request`, `POST /password-reset/verify`, `POST /password-reset/complete`, `GET /me`                                                                                     |
+| Users `/users`                 | `GET`/`PATCH /profile`, `GET`/`POST /devices`, `DELETE /devices/:deviceId`, `POST /upload-signature`, `POST /upload-image`, `POST /verify-upload`                                                                                                                                                                          |
+| Restaurants `/restaurants`     | `GET /`, `GET /:id`, `POST /`, `PATCH /:id`, `PATCH /:id/availability`                                                                                                                                                                                                                                                     |
+| Staff `/staff`                 | `POST /invitations/accept`, `POST /restaurants/:restaurantId/staff/invite`, `GET /restaurants/:restaurantId/staff`, `DELETE /restaurants/:restaurantId/staff/:staffId`                                                                                                                                                     |
+| Menu (root)                    | `GET /restaurants/:restaurantId/menu`, `POST /restaurants/:restaurantId/categories`, `PATCH`/`DELETE /restaurants/:restaurantId/categories/:categoryId`, `POST /restaurants/:restaurantId/items`, `PATCH`/`DELETE /restaurants/:restaurantId/items/:itemId`, `PATCH /restaurants/:restaurantId/items/:itemId/availability` |
+| Addresses `/addresses`         | `GET /`, `POST /`, `PATCH /:id`, `PATCH /:id/default`, `DELETE /:id`                                                                                                                                                                                                                                                       |
+| Cart `/cart`                   | `GET /`, `POST /items`, `PATCH /items/:id`, `DELETE /items/:id`, `DELETE /`                                                                                                                                                                                                                                                |
+| Orders `/orders`               | `POST /checkout`, `GET /`, `GET /:id`, `POST /:id/cancel`, `POST /:id/accept`, `POST /:id/ready`, `POST /:id/reject`                                                                                                                                                                                                       |
+| Payments `/payments`           | `POST /initialize`, `GET /verify/:reference`, `POST /webhook`, `POST /refund`                                                                                                                                                                                                                                              |
+| Delivery (root)                | `PATCH /riders/status`, `GET /riders/deliveries/available`, `POST /riders/deliveries/:deliveryId/accept`, `.../pickup`, `.../complete`, `GET /deliveries/:orderId/track`                                                                                                                                                   |
+| Notifications `/notifications` | `GET /`, `PATCH /:id/read`, `PATCH /read-all`                                                                                                                                                                                                                                                                              |
+| Pricing `/pricing`             | `POST /estimate`, `GET /configs`                                                                                                                                                                                                                                                                                           |
+| Favorites `/favorites`         | `GET /`, `POST /:menuItemId`                                                                                                                                                                                                                                                                                               |
+| Admin `/admin`                 | `GET /metrics`, `PATCH /restaurants/:id/status`, `PATCH /riders/:id/status`, `GET /audit-logs`                                                                                                                                                                                                                             |
 
 The generated specs live in `api/openapi/` (`openapi.json`, `openapi.yaml`); regenerate with `pnpm --filter @chovia/backend openapi:generate`. Some older prose in `docs/` and `api/docs/` describes earlier route shapes; the OpenAPI output and the code are authoritative.
 
@@ -295,24 +301,24 @@ The generated specs live in `api/openapi/` (`openapi.json`, `openapi.yaml`); reg
 
 BullMQ queues (Redis) with workers started by `backend/src/worker.ts`:
 
-| Queue | Jobs |
-| --- | --- |
+| Queue                 | Jobs                                                         |
+| --------------------- | ------------------------------------------------------------ |
 | `email-notifications` | verification email, password-reset email, staff-invite email |
-| `push-notifications` | in-app notification record + Expo push |
-| `delivery-dispatch` | delivery dispatch / timeout check with retries |
+| `push-notifications`  | in-app notification record + Expo push                       |
+| `delivery-dispatch`   | delivery dispatch / timeout check with retries               |
 
 A **transactional outbox** (`OutboxEvent`) makes post-payment notifications and delivery dispatch durable: events are written in the same transaction as the state change, claimed atomically, retried with exponential backoff and marked `FAILED` after 5 attempts. Jobs must be retry-safe and idempotent.
 
 ## Integrations
 
-| Service | Purpose | Notes |
-| --- | --- | --- |
-| Paystack | Payments, refunds | HMAC-SHA512 webhook verification; amount/currency/reference checks; live key required in production |
-| Google Maps | Routing and geocoding | Routes API for distance; Haversine fallback only outside staging/production |
-| Cloudinary | Image and document uploads | Signed direct uploads or server upload; per-folder format and size policies; magic-byte inspection for base64 |
-| Resend | Transactional email | Queue first, direct-send fallback |
-| Expo Push | Mobile push | Invalid tokens are deactivated automatically |
-| Sentry | Error monitoring | Deep scrubbing of tokens, passwords, OTPs and keys before sending |
+| Service     | Purpose                    | Notes                                                                                                         |
+| ----------- | -------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Paystack    | Payments, refunds          | HMAC-SHA512 webhook verification; amount/currency/reference checks; live key required in production           |
+| Google Maps | Routing and geocoding      | Routes API for distance; Haversine fallback only outside staging/production                                   |
+| Cloudinary  | Image and document uploads | Signed direct uploads or server upload; per-folder format and size policies; magic-byte inspection for base64 |
+| Resend      | Transactional email        | Queue first, direct-send fallback                                                                             |
+| Expo Push   | Mobile push                | Invalid tokens are deactivated automatically                                                                  |
+| Sentry      | Error monitoring           | Deep scrubbing of tokens, passwords, OTPs and keys before sending                                             |
 
 ## Security Model
 
@@ -340,26 +346,26 @@ Backend Vitest suites (`backend/src/tests/`): app/health and validation, crypto,
 
 ## Design System
 
-| Token | Value |
-| --- | --- |
-| Primary green | `#235347` |
-| Deep green | `#0D2621` |
-| Gold | `#D4AF37` |
+| Token           | Value     |
+| --------------- | --------- |
+| Primary green   | `#235347` |
+| Deep green      | `#0D2621` |
+| Gold            | `#D4AF37` |
 | Soft background | `#F5F7F6` |
-| White | `#FFFFFF` |
-| Typeface | Manrope |
+| White           | `#FFFFFF` |
+| Typeface        | Manrope   |
 
 The customer app exposes these as NativeWind tokens (`chovia-green`, `chovia-deep`, `chovia-gold`, `chovia-background`). Use the approved CHOVIA logo and keep accessibility and responsive standards.
 
 ## Project Status
 
-| Phase | Scope | Status |
-| --- | --- | --- |
-| 0 | Monorepo bootstrap | Completed |
-| 1 | Database and domain foundation | Completed |
-| 2 | Monorepo foundation and tooling | Completed |
-| 3 | Backend, database and API implementation | Completed (under ongoing review and hardening) |
-| 4+ | Mobile and web product screens | Pending planning |
+| Phase | Scope                                    | Status                                         |
+| ----- | ---------------------------------------- | ---------------------------------------------- |
+| 0     | Monorepo bootstrap                       | Completed                                      |
+| 1     | Database and domain foundation           | Completed                                      |
+| 2     | Monorepo foundation and tooling          | Completed                                      |
+| 3     | Backend, database and API implementation | Completed (under ongoing review and hardening) |
+| 4+    | Mobile and web product screens           | Pending planning                               |
 
 - All five front-end applications currently render placeholder foundation screens; folders such as `components/`, `hooks/`, `services/` and `store/` are empty scaffolds.
 - The seed directory is empty, and there is no user-facing flow yet for onboarding riders or admins.

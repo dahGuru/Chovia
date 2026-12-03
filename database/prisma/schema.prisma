@@ -113,6 +113,127 @@ enum PaymentStatus {
   ABANDONED
 }
 
+enum PaymentAttemptStatus {
+  INITIALIZING
+  PENDING
+  SUCCESS
+  FAILED
+  ABANDONED
+  RECONCILIATION_REQUIRED
+}
+
+enum LedgerAccountOwnerType {
+  PLATFORM
+  CUSTOMER
+  RIDER
+  RESTAURANT
+}
+
+enum LedgerAccountCategory {
+  CUSTOMER_REFUND_AVAILABLE
+  CUSTOMER_BONUS
+  CUSTOMER_PROMO
+  RIDER_PENDING
+  RIDER_AVAILABLE
+  RIDER_RESERVED
+  RESTAURANT_SETTLEMENT_PAYABLE
+  PLATFORM_REVENUE
+  PAYMENT_CLEARING
+  REFUND_CLEARING
+  PAYOUT_CLEARING
+}
+
+enum LedgerSide {
+  DEBIT
+  CREDIT
+}
+
+enum LedgerTransactionStatus {
+  DRAFT
+  POSTED
+  REVERSED
+}
+
+enum BankAccountOwnerType {
+  CUSTOMER
+  RIDER
+  RESTAURANT
+}
+
+enum BankAccountStatus {
+  PENDING_VERIFICATION
+  VERIFIED
+  CHANGE_PENDING
+  REVOKED
+}
+
+enum WithdrawalStatus {
+  REQUESTED
+  RESERVED
+  PROCESSING
+  SUCCESSFUL
+  FAILED
+  REVERSED
+  CANCELLED
+  RECONCILIATION_REQUIRED
+}
+
+enum RestaurantSettlementStatus {
+  DRAFT
+  PENDING_REVIEW
+  APPROVED
+  PROCESSING
+  SUCCESSFUL
+  FAILED
+  REVERSED
+  REJECTED
+}
+
+enum WalletRefundStatus {
+  PENDING_APPROVAL
+  APPROVED
+  CREDITED
+  REJECTED
+  FAILED
+  REVERSED
+}
+
+enum WalletRefundEligibilityType {
+  CUSTOMER_CHOICE
+  SERVICE_RECOVERY_EXCEPTION
+}
+
+enum BonusGrantStatus {
+  ACTIVE
+  EXHAUSTED
+  EXPIRED
+  REVERSED
+}
+
+enum BonusTransactionType {
+  ISSUED
+  REDEEMED
+  EXPIRED
+  REVERSED
+}
+
+enum CouponDiscountType {
+  FIXED_MINOR
+  PERCENTAGE_BPS
+}
+
+enum CouponFundingSource {
+  PLATFORM
+  RESTAURANT
+}
+
+enum CouponRedemptionStatus {
+  APPLIED
+  CONSUMED
+  RESTORED
+  VOIDED
+}
+
 enum PaymentProvider {
   PAYSTACK
 }
@@ -207,34 +328,33 @@ enum GlobalCategoryKind {
   DRINK
 }
 
-
 // ============================================================
 // USER / IDENTITY
 // ============================================================
 
 model User {
-  id              String     @id @default(uuid()) @db.Uuid
-  name            String
-  email           String     @unique
-  emailVerified   Boolean    @default(false)
-  image           String?
-  phone           String     @unique
-  passwordHash    String
-  role            UserRole
-  status          UserStatus @default(ACTIVE)
+  id            String     @id @default(uuid()) @db.Uuid
+  name          String
+  email         String     @unique
+  emailVerified Boolean    @default(false)
+  image         String?
+  phone         String     @unique
+  passwordHash  String
+  role          UserRole
+  status        UserStatus @default(ACTIVE)
 
   emailVerifiedAt DateTime?
   phoneVerifiedAt DateTime?
 
-  createdAt       DateTime   @default(now())
-  updatedAt       DateTime   @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   customerProfile CustomerProfile?
   riderProfile    RiderProfile?
 
-  restaurantMemberships    RestaurantStaffMembership[]
-  ownedRestaurant          Restaurant?                         @relation("RestaurantOwner")
-  staffInvitationsCreated  StaffInvitation[]                   @relation("StaffInvitationsCreated")
+  restaurantMemberships          RestaurantStaffMembership[]
+  ownedRestaurant                Restaurant?                       @relation("RestaurantOwner")
+  staffInvitationsCreated        StaffInvitation[]                 @relation("StaffInvitationsCreated")
   identityChangeRequestsCreated  RestaurantIdentityChangeRequest[] @relation("IdentityChangeRequester")
   identityChangeRequestsReviewed RestaurantIdentityChangeRequest[] @relation("IdentityChangeReviewer")
 
@@ -242,6 +362,10 @@ model User {
   devices       UserDevice[]
   auditLogs     AuditLog[]
   refreshTokens RefreshToken[]
+
+  walletRefunds      WalletRefund[]
+  bonusGrants        BonusGrant[]
+  couponRedemptions  CouponRedemption[]
 
   @@index([role])
   @@index([status])
@@ -254,26 +378,26 @@ model User {
 // ============================================================
 
 model RefreshToken {
-  id                String      @id @default(uuid()) @db.Uuid
+  id String @id @default(uuid()) @db.Uuid
 
-  userId            String      @db.Uuid
-  deviceId          String?     @db.Uuid
+  userId   String  @db.Uuid
+  deviceId String? @db.Uuid
 
-  tokenHash         String      @unique
-  familyId          String      @default(uuid()) @db.Uuid
+  tokenHash String @unique
+  familyId  String @default(uuid()) @db.Uuid
 
-  expiresAt         DateTime
-  revokedAt         DateTime?
+  expiresAt DateTime
+  revokedAt DateTime?
 
-  replacedByTokenId String?     @unique @db.Uuid
+  replacedByTokenId String? @unique @db.Uuid
 
-  createdAt         DateTime    @default(now())
-  updatedAt         DateTime    @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  user              User        @relation(fields: [userId], references: [id], onDelete: Cascade)
-  device            UserDevice? @relation(fields: [deviceId], references: [id], onDelete: SetNull)
-  replacedBy        RefreshToken? @relation("RefreshTokenReplacement", fields: [replacedByTokenId], references: [id], onDelete: SetNull)
-  replaces          RefreshToken? @relation("RefreshTokenReplacement")
+  user       User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  device     UserDevice?   @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+  replacedBy RefreshToken? @relation("RefreshTokenReplacement", fields: [replacedByTokenId], references: [id], onDelete: SetNull)
+  replaces   RefreshToken? @relation("RefreshTokenReplacement")
 
   @@index([userId])
   @@index([familyId])
@@ -281,14 +405,13 @@ model RefreshToken {
   @@map("refresh_tokens")
 }
 
-
 // ============================================================
 // CUSTOMER
 // ============================================================
 
 model CustomerProfile {
-  id        String   @id @default(uuid()) @db.Uuid
-  userId    String   @unique @db.Uuid
+  id     String @id @default(uuid()) @db.Uuid
+  userId String @unique @db.Uuid
 
   firstName String
   lastName  String
@@ -296,7 +419,7 @@ model CustomerProfile {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  user      User      @relation(fields: [userId], references: [id])
+  user      User       @relation(fields: [userId], references: [id])
   addresses Address[]
   orders    Order[]
   cart      Cart?
@@ -305,19 +428,18 @@ model CustomerProfile {
   @@map("customer_profiles")
 }
 
-
 // ============================================================
 // RIDER
 // ============================================================
 
 model RiderProfile {
-  id        String      @id @default(uuid()) @db.Uuid
-  userId    String      @unique @db.Uuid
+  id     String @id @default(uuid()) @db.Uuid
+  userId String @unique @db.Uuid
 
   firstName String
   lastName  String
 
-  status    RiderStatus @default(PENDING)
+  status RiderStatus @default(PENDING)
 
   isOnline              Boolean   @default(false)
   isAvailable           Boolean   @default(false)
@@ -357,9 +479,9 @@ model RiderKycApplication {
   vehicleType        String
   vehiclePlateNumber String?
 
-  governmentIdType        String
+  governmentIdType      String
   encryptedGovernmentId String
-  governmentIdMasked      String
+  governmentIdMasked    String
 
   bankName                   String
   bankCode                   String?
@@ -406,14 +528,13 @@ model RiderDocument {
   @@map("rider_documents")
 }
 
-
 // ============================================================
 // RESTAURANT
 // ============================================================
 
 model Restaurant {
-  id          String   @id @default(uuid()) @db.Uuid
-  ownerUserId String   @unique @db.Uuid
+  id          String @id @default(uuid()) @db.Uuid
+  ownerUserId String @unique @db.Uuid
 
   name        String
   description String?
@@ -421,19 +542,19 @@ model Restaurant {
   logoUrl       String?
   coverImageUrl String?
 
-  phone       String
-  email       String?
+  phone String
+  email String?
 
   address       String
   placeId       String?
   placeProvider String?
 
-  latitude    Decimal  @db.Decimal(10, 7)
-  longitude   Decimal  @db.Decimal(10, 7)
+  latitude  Decimal @db.Decimal(10, 7)
+  longitude Decimal @db.Decimal(10, 7)
 
   // PostGIS geometry column.
   // Prisma does not currently model this as a native Prisma type.
-  location    Unsupported("geometry(Point,4326)")
+  location Unsupported("geometry(Point,4326)")
 
   maxDeliveryDistanceKm Decimal @db.Decimal(8, 2)
 
@@ -443,19 +564,19 @@ model Restaurant {
   manualClosure Boolean @default(false)
 
   approvedAt DateTime?
-  approvedBy String? @db.Uuid
+  approvedBy String?   @db.Uuid
 
   rejectionReason String?
 
   suspendedAt DateTime?
-  suspendedBy String? @db.Uuid
+  suspendedBy String?   @db.Uuid
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  owner            User                        @relation("RestaurantOwner", fields: [ownerUserId], references: [id])
-  staffMemberships RestaurantStaffMembership[]
-  staffInvitations StaffInvitation[]
+  owner                  User                              @relation("RestaurantOwner", fields: [ownerUserId], references: [id])
+  staffMemberships       RestaurantStaffMembership[]
+  staffInvitations       StaffInvitation[]
   identityChangeRequests RestaurantIdentityChangeRequest[]
 
   operatingHours OperatingHours[]
@@ -465,13 +586,14 @@ model Restaurant {
   menuCategories MenuCategory[]
 
   orders Order[]
+  commissionConfigs CommissionConfig[]
+  settlements RestaurantSettlement[]
 
   @@index([status])
   @@index([availability])
   @@index([createdAt])
   @@map("restaurants")
 }
-
 
 // ============================================================
 // RESTAURANT STAFF MEMBERSHIP
@@ -528,31 +650,30 @@ model RestaurantIdentityChangeRequest {
   @@map("restaurant_identity_change_requests")
 }
 
-
 // ============================================================
 // RESTAURANT STAFF INVITATIONS
 // ============================================================
 
 model StaffInvitation {
-  id              String     @id @default(uuid()) @db.Uuid
+  id String @id @default(uuid()) @db.Uuid
 
   email           String
-  restaurantId    String     @db.Uuid
-  invitedByUserId String     @db.Uuid
+  restaurantId    String @db.Uuid
+  invitedByUserId String @db.Uuid
 
-  role            StaffInvitationRole @default(RESTAURANT_STAFF)
+  role StaffInvitationRole @default(RESTAURANT_STAFF)
 
-  tokenHash       String     @unique
+  tokenHash String @unique
 
-  expiresAt       DateTime
-  acceptedAt      DateTime?
-  revokedAt       DateTime?
+  expiresAt  DateTime
+  acceptedAt DateTime?
+  revokedAt  DateTime?
 
-  createdAt       DateTime   @default(now())
-  updatedAt       DateTime   @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  restaurant      Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
-  invitedBy       User       @relation("StaffInvitationsCreated", fields: [invitedByUserId], references: [id])
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  invitedBy  User       @relation("StaffInvitationsCreated", fields: [invitedByUserId], references: [id])
 
   @@index([restaurantId])
   @@index([email])
@@ -561,7 +682,6 @@ model StaffInvitation {
   @@map("staff_invitations")
 }
 
-
 // ============================================================
 // RESTAURANT OPERATING HOURS
 // ============================================================
@@ -569,8 +689,8 @@ model StaffInvitation {
 model OperatingHours {
   id String @id @default(uuid()) @db.Uuid
 
-  restaurantId String   @db.Uuid
-  dayOfWeek   DayOfWeek
+  restaurantId String    @db.Uuid
+  dayOfWeek    DayOfWeek
 
   isClosed Boolean @default(false)
 
@@ -585,7 +705,6 @@ model OperatingHours {
   @@unique([restaurantId, dayOfWeek])
   @@map("operating_hours")
 }
-
 
 // ============================================================
 // CUISINES
@@ -628,7 +747,7 @@ model GlobalCategory {
 model RestaurantCuisine {
   id String @id @default(uuid()) @db.Uuid
 
-  restaurantId    String @db.Uuid
+  restaurantId      String @db.Uuid
   cuisineCategoryId String @db.Uuid
 
   restaurant      Restaurant      @relation(fields: [restaurantId], references: [id])
@@ -638,7 +757,6 @@ model RestaurantCuisine {
   @@index([cuisineCategoryId])
   @@map("restaurant_cuisines")
 }
-
 
 // ============================================================
 // MENU
@@ -683,8 +801,8 @@ model MenuItem {
 
   availability MenuItemAvailability @default(AVAILABLE)
 
-  imageKey       String?
-  imageUrl       String?
+  imageKey String?
+  imageUrl String?
 
   isArchived Boolean @default(false)
 
@@ -694,16 +812,15 @@ model MenuItem {
   category       MenuCategory    @relation(fields: [categoryId], references: [id])
   globalCategory GlobalCategory? @relation(fields: [globalCategoryId], references: [id], onDelete: SetNull)
 
-  cartItems CartItem[]
+  cartItems  CartItem[]
   orderItems OrderItem[]
-  favorites Favorite[]
+  favorites  Favorite[]
 
   @@index([categoryId, availability, isArchived])
   @@index([globalCategoryId])
   @@index([name])
   @@map("menu_items")
 }
-
 
 // ============================================================
 // CUSTOMER ADDRESSES
@@ -738,7 +855,6 @@ model Address {
   @@map("addresses")
 }
 
-
 // ============================================================
 // CART
 // ============================================================
@@ -753,7 +869,7 @@ model Cart {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  items CartItem[]
+  items    CartItem[]
   customer CustomerProfile @relation(fields: [customerId], references: [id])
 
   @@index([restaurantId])
@@ -779,7 +895,6 @@ model CartItem {
   @@map("cart_items")
 }
 
-
 // ============================================================
 // ORDERS
 // ============================================================
@@ -787,22 +902,25 @@ model CartItem {
 model Order {
   id String @id @default(uuid()) @db.Uuid
 
-  orderNumber String @unique
+  orderNumber        String  @unique
   checkoutRequestKey String? @unique
 
-  customerId String @db.Uuid
-  restaurantId String @db.Uuid
-  addressId String? @db.Uuid
+  customerId   String  @db.Uuid
+  restaurantId String  @db.Uuid
+  addressId    String? @db.Uuid
 
   status OrderStatus @default(PENDING_PAYMENT)
 
-  subtotal       Decimal @db.Decimal(12, 2)
-  platformFee    Decimal @default(0) @db.Decimal(12, 2)
-  deliveryFee    Decimal @db.Decimal(12, 2)
-  totalAmount    Decimal @db.Decimal(12, 2)
+  subtotal    Decimal @db.Decimal(12, 2)
+  platformFee Decimal @default(0) @db.Decimal(12, 2)
+  deliveryFee Decimal @db.Decimal(12, 2)
+  totalAmount Decimal @db.Decimal(12, 2)
 
   restaurantCommission Decimal @db.Decimal(12, 2)
+  restaurantCommissionRateBps Int @default(1500)
   deliveryCommission   Decimal @default(0) @db.Decimal(12, 2)
+  couponDiscountMinor  BigInt  @default(0)
+  bonusAppliedMinor    BigInt  @default(0)
 
   deliveryDistanceKm Decimal? @db.Decimal(8, 2)
 
@@ -826,15 +944,20 @@ model Order {
 
   customer   CustomerProfile @relation(fields: [customerId], references: [id])
   restaurant Restaurant      @relation(fields: [restaurantId], references: [id])
-  address    Address?       @relation(fields: [addressId], references: [id])
+  address    Address?        @relation(fields: [addressId], references: [id])
 
   items OrderItem[]
 
-  payment Payment?
-  refunds Refund[]
+  payment  Payment?
+  refunds  Refund[]
   delivery Delivery?
 
   statusHistory OrderStatusHistory[]
+  settlementLines RestaurantSettlementLine[]
+  walletRefunds   WalletRefund[]
+  bonusTransactions BonusTransaction[]
+  couponRedemption  CouponRedemption?
+  couponRestorations CouponRestoration[]
 
   @@index([customerId, createdAt])
   @@index([restaurantId, status, createdAt])
@@ -860,7 +983,7 @@ model Favorite {
 model OrderItem {
   id String @id @default(uuid()) @db.Uuid
 
-  orderId    String @db.Uuid
+  orderId    String  @db.Uuid
   menuItemId String? @db.Uuid
 
   // Historical snapshot.
@@ -879,7 +1002,6 @@ model OrderItem {
   @@index([menuItemId])
   @@map("order_items")
 }
-
 
 // ============================================================
 // PAYMENTS
@@ -909,11 +1031,205 @@ model Payment {
 
   order Order @relation(fields: [orderId], references: [id])
 
+  attempts      PaymentAttempt[]
+  walletRefunds WalletRefund[]
+
   @@index([status])
   @@index([providerReference])
   @@map("payments")
 }
 
+model PaymentAttempt {
+  id                    String               @id @default(uuid()) @db.Uuid
+  paymentId             String               @db.Uuid
+  reference             String               @unique
+  attemptNumber         Int
+  status                PaymentAttemptStatus @default(INITIALIZING)
+  amount                Decimal              @db.Decimal(12, 2)
+  currency              String               @default("NGN")
+  authorizationUrl      String?
+  accessCode            String?
+  providerTransactionId String?              @unique
+  providerResponse      Json?
+  initializedAt         DateTime             @default(now())
+  completedAt           DateTime?
+  createdAt             DateTime             @default(now())
+  updatedAt             DateTime             @updatedAt
+
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+
+  @@unique([paymentId, attemptNumber])
+  @@index([paymentId, status, createdAt])
+  @@index([status, initializedAt])
+  @@map("payment_attempts")
+}
+
+model LedgerAccount {
+  id          String                 @id @default(uuid()) @db.Uuid
+  accountCode String                 @unique
+  ownerType   LedgerAccountOwnerType
+  ownerId     String?                @db.Uuid
+  category    LedgerAccountCategory
+  currency    String                 @default("NGN")
+  normalSide  LedgerSide
+  createdAt   DateTime               @default(now())
+  updatedAt   DateTime               @updatedAt
+
+  entries     LedgerEntry[]
+  withdrawals WithdrawalRequest[]
+
+  @@index([ownerType, ownerId, category])
+  @@map("ledger_accounts")
+}
+
+model LedgerTransaction {
+  id                String                  @id @default(uuid()) @db.Uuid
+  idempotencyKey    String                  @unique
+  externalReference String?
+  status            LedgerTransactionStatus @default(DRAFT)
+  currency          String                  @default("NGN")
+  description       String
+  metadata          Json?
+  postedAt          DateTime?
+  reversedAt        DateTime?
+  createdAt         DateTime                @default(now())
+
+  entries           LedgerEntry[]
+  settlement        RestaurantSettlement?
+  settlementLines   RestaurantSettlementLine[]
+  walletRefund      WalletRefund?
+  bonusGrantIssue   BonusGrant?
+  bonusTransactions BonusTransaction[]
+
+  @@index([externalReference])
+  @@index([status, createdAt])
+  @@map("ledger_transactions")
+}
+
+model LedgerEntry {
+  id                  String     @id @default(uuid()) @db.Uuid
+  ledgerTransactionId String     @db.Uuid
+  ledgerAccountId     String     @db.Uuid
+  side                LedgerSide
+  amountMinor         BigInt
+  createdAt           DateTime   @default(now())
+
+  transaction LedgerTransaction @relation(fields: [ledgerTransactionId], references: [id], onDelete: Restrict)
+  account     LedgerAccount     @relation(fields: [ledgerAccountId], references: [id], onDelete: Restrict)
+
+  @@index([ledgerAccountId, createdAt])
+  @@index([ledgerTransactionId])
+  @@map("ledger_entries")
+}
+
+model BankAccount {
+  id                          String               @id @default(uuid()) @db.Uuid
+  idempotencyKey              String               @unique
+  ownerType                   BankAccountOwnerType
+  ownerId                     String               @db.Uuid
+  bankName                    String
+  bankCode                    String
+  accountNumberCiphertext     String
+  accountNumberLast4          String
+  verifiedAccountName         String?
+  paystackRecipientCiphertext String?
+  status                      BankAccountStatus    @default(PENDING_VERIFICATION)
+  isDefault                   Boolean              @default(false)
+  verifiedAt                  DateTime?
+  createdAt                   DateTime             @default(now())
+  updatedAt                   DateTime             @updatedAt
+
+  withdrawals WithdrawalRequest[]
+  settlements RestaurantSettlement[]
+
+  @@index([ownerType, ownerId, status])
+  @@index([ownerType, ownerId, isDefault])
+  @@map("bank_accounts")
+}
+
+model WithdrawalRequest {
+  id                       String               @id @default(uuid()) @db.Uuid
+  ownerType                BankAccountOwnerType
+  ownerId                  String               @db.Uuid
+  bankAccountId            String               @db.Uuid
+  walletAccountId          String               @db.Uuid
+  amountMinor              BigInt
+  currency                 String               @default("NGN")
+  reference                String               @unique
+  idempotencyKey           String               @unique
+  status                   WithdrawalStatus     @default(REQUESTED)
+  providerTransferCode     String?              @unique
+  reservationTransactionId String?              @unique @db.Uuid
+  failureReason            String?
+  requestedAt              DateTime             @default(now())
+  processingAt             DateTime?
+  completedAt              DateTime?
+  createdAt                DateTime             @default(now())
+  updatedAt                DateTime             @updatedAt
+
+  bankAccount   BankAccount   @relation(fields: [bankAccountId], references: [id], onDelete: Restrict)
+  walletAccount LedgerAccount @relation(fields: [walletAccountId], references: [id], onDelete: Restrict)
+
+  @@index([ownerType, ownerId, createdAt])
+  @@index([status, requestedAt])
+  @@map("withdrawal_requests")
+}
+
+model RestaurantSettlement {
+  id                    String                    @id @default(uuid()) @db.Uuid
+  restaurantId          String                    @db.Uuid
+  periodStart           DateTime                  @db.Date
+  periodEnd             DateTime                  @db.Date
+  grossMinor            BigInt
+  commissionMinor       BigInt
+  adjustmentMinor       BigInt                    @default(0)
+  netPayableMinor       BigInt
+  currency              String                    @default("NGN")
+  status                RestaurantSettlementStatus @default(DRAFT)
+  idempotencyKey        String                    @unique
+  payoutReference       String?                   @unique
+  providerTransferCode  String?                   @unique
+  bankAccountId         String?                   @db.Uuid
+  ledgerTransactionId   String?                   @unique @db.Uuid
+  reviewReason          String?
+  failureReason         String?
+  reviewedByUserId      String?                   @db.Uuid
+  reviewedAt            DateTime?
+  processedAt           DateTime?
+  completedAt           DateTime?
+  createdAt             DateTime                  @default(now())
+  updatedAt             DateTime                  @updatedAt
+
+  restaurant       Restaurant        @relation(fields: [restaurantId], references: [id], onDelete: Restrict)
+  bankAccount      BankAccount?      @relation(fields: [bankAccountId], references: [id], onDelete: Restrict)
+  ledgerTransaction LedgerTransaction? @relation(fields: [ledgerTransactionId], references: [id], onDelete: Restrict)
+  lines            RestaurantSettlementLine[]
+
+  @@unique([restaurantId, periodStart, periodEnd])
+  @@index([restaurantId, createdAt])
+  @@index([status, createdAt])
+  @@map("restaurant_settlements")
+}
+
+model RestaurantSettlementLine {
+  id                         String   @id @default(uuid()) @db.Uuid
+  settlementId               String   @db.Uuid
+  orderId                    String   @db.Uuid
+  captureLedgerTransactionId String   @db.Uuid
+  grossMinor                 BigInt
+  commissionMinor            BigInt
+  netPayableMinor            BigInt
+  createdAt                  DateTime @default(now())
+
+  settlement      RestaurantSettlement @relation(fields: [settlementId], references: [id], onDelete: Restrict)
+  order           Order                 @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  captureTransaction LedgerTransaction  @relation(fields: [captureLedgerTransactionId], references: [id], onDelete: Restrict)
+
+  @@unique([settlementId, orderId])
+  @@index([orderId])
+  @@index([captureLedgerTransactionId])
+  @@map("restaurant_settlement_lines")
+}
 
 // ============================================================
 // REFUNDS
@@ -924,8 +1240,8 @@ model Refund {
 
   orderId String @db.Uuid
 
-  amount Decimal @db.Decimal(12, 2)
-  currency String @default("NGN")
+  amount   Decimal @db.Decimal(12, 2)
+  currency String  @default("NGN")
 
   status RefundStatus @default(REFUND_PENDING)
 
@@ -953,6 +1269,159 @@ model Refund {
   @@map("refunds")
 }
 
+model WalletRefund {
+  id                  String                      @id @default(uuid()) @db.Uuid
+  orderId             String                      @db.Uuid
+  paymentId           String                      @db.Uuid
+  customerUserId      String                      @db.Uuid
+  amountMinor         BigInt
+  currency            String                      @default("NGN")
+  status              WalletRefundStatus          @default(PENDING_APPROVAL)
+  eligibilityType     WalletRefundEligibilityType
+  reason              String
+  reviewReason        String?
+  idempotencyKey      String                      @unique
+  requestedByUserId   String                      @db.Uuid
+  reviewedByUserId    String?                     @db.Uuid
+  reviewedAt          DateTime?
+  ledgerTransactionId String?                     @unique @db.Uuid
+  failureReason       String?
+  creditedAt          DateTime?
+  createdAt           DateTime                    @default(now())
+  updatedAt           DateTime                    @updatedAt
+
+  order             Order              @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  payment           Payment            @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  customerUser      User               @relation(fields: [customerUserId], references: [id], onDelete: Restrict)
+  ledgerTransaction LedgerTransaction? @relation(fields: [ledgerTransactionId], references: [id], onDelete: Restrict)
+
+  @@index([orderId])
+  @@index([customerUserId, createdAt])
+  @@index([status, createdAt])
+  @@map("wallet_refunds")
+}
+
+// ============================================================
+// BONUSES & COUPONS
+// ============================================================
+
+model BonusGrant {
+  id                       String           @id @default(uuid()) @db.Uuid
+  customerUserId           String           @db.Uuid
+  amountMinor              BigInt
+  remainingMinor           BigInt
+  currency                 String           @default("NGN")
+  reason                   String
+  fundingClassification    String           @default("PLATFORM_BONUS")
+  grantReference           String           @unique
+  idempotencyKey           String           @unique
+  issuedByUserId           String           @db.Uuid
+  status                   BonusGrantStatus @default(ACTIVE)
+  expiresAt                DateTime
+  issueLedgerTransactionId String?          @unique @db.Uuid
+  createdAt                DateTime         @default(now())
+  updatedAt                DateTime         @updatedAt
+
+  customerUser           User               @relation(fields: [customerUserId], references: [id], onDelete: Restrict)
+  issueLedgerTransaction LedgerTransaction? @relation(fields: [issueLedgerTransactionId], references: [id], onDelete: Restrict)
+  transactions           BonusTransaction[]
+
+  @@index([customerUserId, status, expiresAt])
+  @@index([status, expiresAt])
+  @@map("bonus_grants")
+}
+
+model BonusTransaction {
+  id                  String               @id @default(uuid()) @db.Uuid
+  bonusGrantId        String               @db.Uuid
+  orderId             String?              @db.Uuid
+  type                BonusTransactionType
+  amountMinor         BigInt
+  idempotencyKey      String               @unique
+  ledgerTransactionId String?              @db.Uuid
+  actorUserId         String?              @db.Uuid
+  reason              String?
+  createdAt           DateTime             @default(now())
+
+  bonusGrant        BonusGrant         @relation(fields: [bonusGrantId], references: [id], onDelete: Restrict)
+  order             Order?             @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  ledgerTransaction LedgerTransaction? @relation(fields: [ledgerTransactionId], references: [id], onDelete: Restrict)
+
+  @@index([bonusGrantId, createdAt])
+  @@index([orderId])
+  @@map("bonus_transactions")
+}
+
+model Coupon {
+  id                    String              @id @default(uuid()) @db.Uuid
+  code                  String              @unique
+  name                  String
+  discountType          CouponDiscountType
+  discountValue         Int
+  maxDiscountMinor      BigInt?
+  minOrderSubtotalMinor BigInt              @default(0)
+  fundingSource         CouponFundingSource @default(PLATFORM)
+  maxTotalRedemptions   Int?
+  maxPerCustomer        Int                 @default(1)
+  isActive              Boolean             @default(true)
+  startsAt              DateTime            @default(now())
+  expiresAt             DateTime
+  createdByUserId       String?             @db.Uuid
+  createdAt             DateTime            @default(now())
+  updatedAt             DateTime            @updatedAt
+
+  redemptions  CouponRedemption[]
+  restorations CouponRestoration[]
+
+  @@index([isActive, expiresAt])
+  @@map("coupons")
+}
+
+model CouponRedemption {
+  id             String                 @id @default(uuid()) @db.Uuid
+  couponId       String                 @db.Uuid
+  customerUserId String                 @db.Uuid
+  orderId        String                 @unique @db.Uuid
+  discountMinor  BigInt
+  fundingSource  CouponFundingSource
+  status         CouponRedemptionStatus @default(APPLIED)
+  redeemedAt     DateTime               @default(now())
+  restoredAt     DateTime?
+  createdAt      DateTime               @default(now())
+  updatedAt      DateTime               @updatedAt
+
+  coupon       Coupon             @relation(fields: [couponId], references: [id], onDelete: Restrict)
+  customerUser User               @relation(fields: [customerUserId], references: [id], onDelete: Restrict)
+  order        Order              @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  restoration  CouponRestoration?
+
+  @@index([couponId, customerUserId, status])
+  @@index([customerUserId, status])
+  @@map("coupon_redemptions")
+}
+
+model CouponRestoration {
+  id                String   @id @default(uuid()) @db.Uuid
+  redemptionId      String   @unique @db.Uuid
+  orderId           String   @db.Uuid
+  couponId          String   @db.Uuid
+  customerUserId    String   @db.Uuid
+  idempotencyKey    String   @unique
+  reason            String
+  triggerType       String
+  originalExpiresAt DateTime
+  restoredExpiresAt DateTime
+  restoredByUserId  String?  @db.Uuid
+  createdAt         DateTime @default(now())
+
+  redemption CouponRedemption @relation(fields: [redemptionId], references: [id], onDelete: Restrict)
+  order      Order            @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  coupon     Coupon           @relation(fields: [couponId], references: [id], onDelete: Restrict)
+
+  @@index([orderId])
+  @@index([customerUserId, createdAt])
+  @@map("coupon_restorations")
+}
 
 // ============================================================
 // DELIVERY
@@ -978,14 +1447,14 @@ model Delivery {
 
   deliveryDistanceKm Decimal? @db.Decimal(8, 2)
 
-  assignedAt DateTime?
-  pickedUpAt DateTime?
+  assignedAt  DateTime?
+  pickedUpAt  DateTime?
   deliveredAt DateTime?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  order Order @relation(fields: [orderId], references: [id])
+  order Order         @relation(fields: [orderId], references: [id])
   rider RiderProfile? @relation(fields: [riderId], references: [id])
 
   assignmentEvents DeliveryAssignmentEvent[]
@@ -994,7 +1463,6 @@ model Delivery {
   @@index([riderId, status])
   @@map("deliveries")
 }
-
 
 // ============================================================
 // DELIVERY ASSIGNMENT HISTORY
@@ -1013,14 +1481,13 @@ model DeliveryAssignmentEvent {
 
   createdAt DateTime @default(now())
 
-  delivery Delivery    @relation(fields: [deliveryId], references: [id])
+  delivery Delivery     @relation(fields: [deliveryId], references: [id])
   rider    RiderProfile @relation(fields: [riderId], references: [id])
 
   @@index([deliveryId, createdAt])
   @@index([riderId, createdAt])
   @@map("delivery_assignment_events")
 }
-
 
 // ============================================================
 // ORDER STATUS HISTORY
@@ -1047,7 +1514,6 @@ model OrderStatusHistory {
   @@index([toStatus, createdAt])
   @@map("order_status_history")
 }
-
 
 // ============================================================
 // NOTIFICATIONS
@@ -1076,7 +1542,6 @@ model Notification {
   @@index([userId, readAt])
   @@map("notifications")
 }
-
 
 // ============================================================
 // USER DEVICES
@@ -1138,7 +1603,6 @@ model NotificationDelivery {
   @@map("notification_deliveries")
 }
 
-
 // ============================================================
 // AUDIT LOG
 // ============================================================
@@ -1171,7 +1635,6 @@ model AuditLog {
   @@map("audit_logs")
 }
 
-
 // ============================================================
 // COMMISSION CONFIGURATION
 // ============================================================
@@ -1180,6 +1643,10 @@ model CommissionConfig {
   id String @id @default(uuid()) @db.Uuid
 
   type CommissionType
+
+  restaurantId String? @db.Uuid
+  rateBps       Int?
+  idempotencyKey String? @unique
 
   // Fixed amount in NGN for MVP.
   amount Decimal @db.Decimal(12, 2)
@@ -1192,11 +1659,12 @@ model CommissionConfig {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  @@index([type, status])
+  restaurant Restaurant? @relation(fields: [restaurantId], references: [id], onDelete: Restrict)
+
+  @@index([type, restaurantId, status])
   @@index([effectiveFrom, effectiveTo])
   @@map("commission_configs")
 }
-
 
 // ============================================================
 // DELIVERY PRICING CONFIGURATION
@@ -1253,4 +1721,3 @@ model OutboxEvent {
   @@index([aggregateType, aggregateId])
   @@map("outbox_events")
 }
-

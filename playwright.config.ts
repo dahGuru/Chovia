@@ -11,6 +11,13 @@ export default defineConfig({
     baseURL: process.env.E2E_BASE_URL ?? "http://127.0.0.1:3000",
     trace: "retain-on-failure",
   },
+  webServer: {
+    command: "node node_modules/next/dist/bin/next dev --hostname 127.0.0.1 --port 3000",
+    cwd: "apps/web/marketing",
+    url: "http://127.0.0.1:3000",
+    reuseExistingServer: !process.env.CI,
+    timeout: 120_000,
+  },
   projects: [
     {
       name: "chromium",

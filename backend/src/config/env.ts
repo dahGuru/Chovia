@@ -20,7 +20,7 @@ function validateSelectedMapStackEnv(
     OSM_PLACES_URL?: string;
   },
   envName: "production" | "staging",
-  ctx: z.RefinementCtx
+  ctx: z.RefinementCtx,
 ): void {
   if (data.MAP_STACK === "GOOGLE") {
     if (!data.GOOGLE_MAPS_API_KEY) {
@@ -96,6 +96,14 @@ export const environmentSchema = z
     NODE_ENV: z.enum(["development", "test", "staging", "production"]).default("development"),
     HOST: z.string().min(1).default("0.0.0.0"),
     PORT: z.coerce.number().int().min(1).max(65_535).default(4000),
+    TRUST_PROXY: z
+      .string()
+      .optional()
+      .transform((val) => {
+        if (!val || val === "false") return false;
+        if (val === "true") return true;
+        return val;
+      }),
     FRONTEND_URL: z.string().url().default("http://localhost:3000"),
     RESTAURANT_PORTAL_URL: z.string().url().default("http://localhost:3001"),
     DATABASE_URL: z
@@ -104,6 +112,9 @@ export const environmentSchema = z
       .default("postgresql://postgres:postgres@localhost:5432/chovia?schema=public"),
     DIRECT_URL: z.string().optional(),
     REDIS_URL: z.string().min(1).default("redis://localhost:6379"),
+    REDIS_DEPLOYMENT_TOPOLOGY: z
+      .enum(["external_tls", "internal_private_network"])
+      .default("external_tls"),
 
     // JWT Security
     JWT_ACCESS_SECRET: z.string().min(32, "JWT_ACCESS_SECRET must be at least 32 characters"),
@@ -118,14 +129,17 @@ export const environmentSchema = z
     // KYC Field Encryption (AES-256-GCM, 32-byte key as 64 hex characters)
     KYC_ENCRYPTION_KEY: z
       .string()
-      .regex(HEX_64_REGEX, "KYC_ENCRYPTION_KEY must be a 64-character hexadecimal string (32 bytes)")
+      .regex(
+        HEX_64_REGEX,
+        "KYC_ENCRYPTION_KEY must be a 64-character hexadecimal string (32 bytes)",
+      )
       .optional(),
 
     // CORS & Mocking
     CORS_ORIGIN: z
       .string()
       .default(
-        "http://localhost:3000,http://localhost:3001,http://localhost:3002,http://localhost:8081,http://localhost:8082"
+        "http://localhost:3000,http://localhost:3001,http://localhost:3002,http://localhost:8081,http://localhost:8082",
       ),
     MOCK_INTEGRATIONS: z
       .preprocess((val) => {
@@ -138,7 +152,6 @@ export const environmentSchema = z
     // Paystack
     PAYSTACK_SECRET_KEY: z.string().default(""),
     PAYSTACK_PUBLIC_KEY: z.string().default(""),
-    PAYSTACK_WEBHOOK_SECRET: z.string().default(""),
 
     // Cloudinary
     CLOUDINARY_CLOUD_NAME: z.string().default(""),
@@ -223,12 +236,38 @@ export const environmentSchema = z
         });
       }
 
-      if (!data.REDIS_URL.startsWith("rediss://")) {
+      if (
+        !data.REDIS_URL.startsWith("rediss://") &&
+        !(
+          data.REDIS_DEPLOYMENT_TOPOLOGY === "internal_private_network" &&
+          data.REDIS_URL.startsWith("redis://")
+        )
+      ) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ["REDIS_URL"],
-          message: "Production requires secure TLS Redis connection (rediss:// protocol).",
+          message:
+            "Production requires secure TLS Redis (rediss://) unless REDIS_DEPLOYMENT_TOPOLOGY=internal_private_network.",
         });
+      }
+
+      for (const [field, urlVal] of [
+        ["FRONTEND_URL", data.FRONTEND_URL],
+        ["RESTAURANT_PORTAL_URL", data.RESTAURANT_PORTAL_URL],
+      ] as const) {
+        if (
+          urlVal.includes("localhost") ||
+          urlVal.includes("127.0.0.1") ||
+          urlVal.includes("::1") ||
+          urlVal.includes("[::1]") ||
+          !urlVal.startsWith("https://")
+        ) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: [field],
+            message: `${field} must be a public https:// URL (not localhost/loopback) in production.`,
+          });
+        }
       }
 
       if (!data.EXPO_ACCESS_TOKEN) {
@@ -239,7 +278,10 @@ export const environmentSchema = z
         });
       }
 
-      if (data.JWT_ACCESS_SECRET === DEFAULT_DEV_JWT_ACCESS || data.JWT_ACCESS_SECRET.includes("dev")) {
+      if (
+        data.JWT_ACCESS_SECRET === DEFAULT_DEV_JWT_ACCESS ||
+        data.JWT_ACCESS_SECRET.includes("dev")
+      ) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ["JWT_ACCESS_SECRET"],
@@ -247,7 +289,10 @@ export const environmentSchema = z
         });
       }
 
-      if (data.JWT_REFRESH_SECRET === DEFAULT_DEV_JWT_REFRESH || data.JWT_REFRESH_SECRET.includes("dev")) {
+      if (
+        data.JWT_REFRESH_SECRET === DEFAULT_DEV_JWT_REFRESH ||
+        data.JWT_REFRESH_SECRET.includes("dev")
+      ) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ["JWT_REFRESH_SECRET"],
@@ -304,15 +349,8 @@ export const environmentSchema = z
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ["PAYSTACK_SECRET_KEY"],
-          message: "Production requires a valid Paystack live secret key (sk_live_...). Test or mock keys are rejected.",
-        });
-      }
-
-      if (!data.PAYSTACK_WEBHOOK_SECRET) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ["PAYSTACK_WEBHOOK_SECRET"],
-          message: "PAYSTACK_WEBHOOK_SECRET is required in production.",
+          message:
+            "Production requires a valid Paystack live secret key (sk_live_...). Test or mock keys are rejected.",
         });
       }
 
@@ -320,7 +358,8 @@ export const environmentSchema = z
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ["CLOUDINARY_CLOUD_NAME"],
-          message: "Cloudinary credentials (CLOUD_NAME, API_KEY, API_SECRET) are required in production.",
+          message:
+            "Cloudinary credentials (CLOUD_NAME, API_KEY, API_SECRET) are required in production.",
         });
       }
 
@@ -378,12 +417,37 @@ export const environmentSchema = z
         });
       }
 
-      if (!data.REDIS_URL.startsWith("rediss://")) {
+      if (
+        !data.REDIS_URL.startsWith("rediss://") &&
+        !(
+          data.REDIS_DEPLOYMENT_TOPOLOGY === "internal_private_network" &&
+          data.REDIS_URL.startsWith("redis://")
+        )
+      ) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ["REDIS_URL"],
-          message: "Staging requires secure TLS Redis connection (rediss:// protocol).",
+          message:
+            "Staging requires secure TLS Redis (rediss://) unless REDIS_DEPLOYMENT_TOPOLOGY=internal_private_network.",
         });
+      }
+
+      for (const [field, urlVal] of [
+        ["FRONTEND_URL", data.FRONTEND_URL],
+        ["RESTAURANT_PORTAL_URL", data.RESTAURANT_PORTAL_URL],
+      ] as const) {
+        if (
+          urlVal.includes("localhost") ||
+          urlVal.includes("127.0.0.1") ||
+          urlVal.includes("::1") ||
+          urlVal.includes("[::1]")
+        ) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: [field],
+            message: `${field} must not point to localhost or loopback in staging.`,
+          });
+        }
       }
 
       if (!data.EXPO_ACCESS_TOKEN) {
@@ -394,7 +458,10 @@ export const environmentSchema = z
         });
       }
 
-      if (data.JWT_ACCESS_SECRET === DEFAULT_DEV_JWT_ACCESS || data.JWT_ACCESS_SECRET.includes("dev")) {
+      if (
+        data.JWT_ACCESS_SECRET === DEFAULT_DEV_JWT_ACCESS ||
+        data.JWT_ACCESS_SECRET.includes("dev")
+      ) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ["JWT_ACCESS_SECRET"],
@@ -402,7 +469,10 @@ export const environmentSchema = z
         });
       }
 
-      if (data.JWT_REFRESH_SECRET === DEFAULT_DEV_JWT_REFRESH || data.JWT_REFRESH_SECRET.includes("dev")) {
+      if (
+        data.JWT_REFRESH_SECRET === DEFAULT_DEV_JWT_REFRESH ||
+        data.JWT_REFRESH_SECRET.includes("dev")
+      ) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ["JWT_REFRESH_SECRET"],
@@ -426,19 +496,12 @@ export const environmentSchema = z
         });
       }
 
-      if (!data.PAYSTACK_WEBHOOK_SECRET) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ["PAYSTACK_WEBHOOK_SECRET"],
-          message: "PAYSTACK_WEBHOOK_SECRET is required in staging.",
-        });
-      }
-
       if (!data.CLOUDINARY_CLOUD_NAME || !data.CLOUDINARY_API_KEY || !data.CLOUDINARY_API_SECRET) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ["CLOUDINARY_CLOUD_NAME"],
-          message: "Cloudinary credentials (CLOUD_NAME, API_KEY, API_SECRET) are required in staging.",
+          message:
+            "Cloudinary credentials (CLOUD_NAME, API_KEY, API_SECRET) are required in staging.",
         });
       }
 

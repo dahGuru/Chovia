@@ -372,3 +372,30 @@ export function useRequestIdentityChange(restaurantId: string) {
     },
   });
 }
+
+export function useRestaurantSettlements(restaurantId: string | null | undefined, page = 1) {
+  return useQuery({
+    queryKey: ["restaurants", restaurantId ?? "", "settlements", page],
+    queryFn: () => restaurantService.listSettlements(restaurantId ?? "", page),
+    enabled: Boolean(restaurantId),
+  });
+}
+
+export function useRestaurantSettlementDetail(
+  restaurantId: string | null | undefined,
+  settlementId: string | null
+) {
+  return useQuery({
+    queryKey: ["restaurants", restaurantId ?? "", "settlements", "detail", settlementId ?? ""],
+    queryFn: () => restaurantService.getSettlementDetail(restaurantId ?? "", settlementId ?? ""),
+    enabled: Boolean(restaurantId && settlementId),
+  });
+}
+
+export function useRestaurantBankAccounts(restaurantId: string | null | undefined) {
+  return useQuery({
+    queryKey: ["restaurants", restaurantId ?? "", "bank-accounts"],
+    queryFn: () => restaurantService.listBankAccounts(restaurantId ?? ""),
+    enabled: Boolean(restaurantId),
+  });
+}

@@ -1,10 +1,6 @@
 import { prisma } from "../../database/prisma.js";
 import type { OrderWhereInput } from "../../generated/prisma/models.js";
-import {
-  BadRequestError,
-  NotFoundError,
-  ForbiddenError,
-} from "../../common/errors/api-error.js";
+import { BadRequestError, NotFoundError, ForbiddenError } from "../../common/errors/api-error.js";
 import {
   formatCurrency,
   calculatePlatformFee,
@@ -12,8 +8,12 @@ import {
   calculateRestaurantCommission,
   calculateDeliveryCommission,
   calculateRiderEarnings,
+  toMinorNumber,
 } from "../../utils/money.js";
 import { locationService } from "../locations/location.service.js";
+import { commissionService } from "../pricing/commission.service.js";
+import { couponsService } from "../coupons/coupons.service.js";
+import { bonusesService } from "../bonuses/bonuses.service.js";
 import type {
   CheckoutRequestDto,
   CancelOrderRequestDto,
@@ -33,6 +33,7 @@ interface OrderRecord {
   deliveryFee: unknown;
   totalAmount: unknown;
   restaurantCommission?: unknown;
+  restaurantCommissionRateBps?: number;
   deliveryCommission?: unknown;
   deliveryAddressText: string;
   deliveryDistanceKm?: unknown;
@@ -74,17 +75,17 @@ interface OrderRecord {
 }
 
 export function serializeOrder(order: OrderRecord): OrderResponseDto {
-  const subtotalMinor = Math.round(Number(order.subtotal) * 100);
-  const deliveryFeeMinor = Math.round(Number(order.deliveryFee) * 100);
-  const totalAmountMinor = Math.round(Number(order.totalAmount) * 100);
+  const subtotalMinor = toMinorNumber(order.subtotal);
+  const deliveryFeeMinor = toMinorNumber(order.deliveryFee);
+  const totalAmountMinor = toMinorNumber(order.totalAmount);
   // Preserve historical snapshot stored on Order.platformFee; fall back to charged delta only for legacy mocks
   const platformFeeMinor =
     order.platformFee !== undefined && order.platformFee !== null
-      ? Math.round(Number(order.platformFee) * 100)
+      ? toMinorNumber(order.platformFee)
       : Math.max(0, totalAmountMinor - subtotalMinor - deliveryFeeMinor);
   const restaurantCommissionMinor =
     order.restaurantCommission !== undefined && order.restaurantCommission !== null
-      ? Math.round(Number(order.restaurantCommission) * 100)
+      ? toMinorNumber(order.restaurantCommission)
       : undefined;
   const restaurantNetMinor =
     restaurantCommissionMinor !== undefined
@@ -92,13 +93,13 @@ export function serializeOrder(order: OrderRecord): OrderResponseDto {
       : undefined;
   const deliveryCommissionMinor =
     order.deliveryCommission !== undefined && order.deliveryCommission !== null
-      ? Math.round(Number(order.deliveryCommission) * 100)
+      ? toMinorNumber(order.deliveryCommission)
       : order.delivery?.choviaCommission !== undefined && order.delivery?.choviaCommission !== null
-        ? Math.round(Number(order.delivery.choviaCommission) * 100)
+        ? toMinorNumber(order.delivery.choviaCommission)
         : undefined;
   const riderEarningsMinor =
     order.delivery?.riderEarnings !== undefined && order.delivery?.riderEarnings !== null
-      ? Math.round(Number(order.delivery.riderEarnings) * 100)
+      ? toMinorNumber(order.delivery.riderEarnings)
       : deliveryCommissionMinor !== undefined
         ? calculateRiderEarnings(deliveryFeeMinor, deliveryCommissionMinor)
         : undefined;
@@ -106,7 +107,7 @@ export function serializeOrder(order: OrderRecord): OrderResponseDto {
   const refundedAmountMinor = order.refunds
     ? order.refunds
         .filter((r) => r.status === "REFUNDED")
-        .reduce((sum, r) => sum + Math.round(Number(r.amount) * 100), 0)
+        .reduce((sum, r) => sum + toMinorNumber(r.amount), 0)
     : undefined;
 
   const customerName = order.customer
@@ -114,12 +115,13 @@ export function serializeOrder(order: OrderRecord): OrderResponseDto {
     : undefined;
   const customerPhone = order.customer?.user?.phone ?? undefined;
   const riderName = order.delivery?.rider
-    ? `${order.delivery.rider.firstName || ""} ${order.delivery.rider.lastName || ""}`.trim() || null
+    ? `${order.delivery.rider.firstName || ""} ${order.delivery.rider.lastName || ""}`.trim() ||
+      null
     : undefined;
 
   const items = (order.items || []).map((item) => {
-    const unitPriceMinor = Math.round(Number(item.unitPrice) * 100);
-    const lineTotalMinor = Math.round(Number(item.lineTotal) * 100);
+    const unitPriceMinor = toMinorNumber(item.unitPrice);
+    const lineTotalMinor = toMinorNumber(item.lineTotal);
     return {
       id: item.id,
       itemName: item.itemName,
@@ -161,6 +163,9 @@ export function serializeOrder(order: OrderRecord): OrderResponseDto {
       ? {
           restaurantCommissionMinor,
           restaurantCommissionFormatted: formatCurrency(restaurantCommissionMinor),
+          ...(order.restaurantCommissionRateBps !== undefined
+            ? { restaurantCommissionRateBps: order.restaurantCommissionRateBps }
+            : {}),
         }
       : {}),
     ...(restaurantNetMinor !== undefined
@@ -252,13 +257,13 @@ export class OrdersService {
     // Distance and delivery fee calculations via active mapping provider
     const route = await locationService.calculateRoute(
       { latitude: Number(restaurant.latitude), longitude: Number(restaurant.longitude) },
-      { latitude: Number(address.latitude), longitude: Number(address.longitude) }
+      { latitude: Number(address.latitude), longitude: Number(address.longitude) },
     );
     const distanceKm = route.distanceKm;
 
     if (distanceKm > Number(restaurant.maxDeliveryDistanceKm)) {
       throw new BadRequestError(
-        `Delivery address is ${distanceKm}km away, which exceeds the restaurant limit of ${restaurant.maxDeliveryDistanceKm}km`
+        `Delivery address is ${distanceKm}km away, which exceeds the restaurant limit of ${restaurant.maxDeliveryDistanceKm}km`,
       );
     }
 
@@ -268,10 +273,10 @@ export class OrdersService {
     for (const item of cart.items) {
       if (item.menuItem.availability !== "AVAILABLE" || item.menuItem.isArchived) {
         throw new BadRequestError(
-          `Item "${item.menuItem.name}" is no longer available. Please update your cart.`
+          `Item "${item.menuItem.name}" is no longer available. Please update your cart.`,
         );
       }
-      const itemPriceMinor = Math.round(Number(item.menuItem.price) * 100);
+      const itemPriceMinor = toMinorNumber(item.menuItem.price);
       subtotalMinor += itemPriceMinor * item.quantity;
     }
 
@@ -279,12 +284,16 @@ export class OrdersService {
     const totalAmountMinor = subtotalMinor + deliveryFeeMinor + platformFeeMinor;
 
     // Platform commissions
-    const restaurantCommissionMinor = calculateRestaurantCommission(subtotalMinor);
     const deliveryCommissionMinor = calculateDeliveryCommission(deliveryFeeMinor);
 
     const orderNumber = `CHV-${Date.now().toString().slice(-6)}-${Math.floor(1000 + Math.random() * 9000)}`;
 
     const order = await prisma.$transaction(async (tx) => {
+      const restaurantCommissionRateBps = await commissionService.getRateBps(restaurant.id, tx);
+      const restaurantCommissionMinor = calculateRestaurantCommission(
+        subtotalMinor,
+        restaurantCommissionRateBps,
+      );
       const createdOrder = await tx.order.create({
         data: {
           orderNumber,
@@ -298,6 +307,7 @@ export class OrdersService {
           deliveryFee: deliveryFeeMinor / 100,
           totalAmount: totalAmountMinor / 100,
           restaurantCommission: restaurantCommissionMinor / 100,
+          restaurantCommissionRateBps,
           deliveryCommission: deliveryCommissionMinor / 100,
           deliveryDistanceKm: distanceKm,
           deliveryAddressText: address.addressText,
@@ -327,6 +337,56 @@ export class OrdersService {
         },
       });
 
+      let couponDiscountMinor = 0n;
+      if (dto.couponCode) {
+        const applied = await couponsService.applyAtCheckout(tx, {
+          couponCode: dto.couponCode,
+          customerUserId: userId,
+          orderId: createdOrder.id,
+          subtotalMinor: BigInt(subtotalMinor),
+        });
+        couponDiscountMinor = applied.discountMinor;
+      }
+
+      let bonusAppliedMinor = 0n;
+      if (dto.applyBonusMinor && dto.applyBonusMinor > 0) {
+        const maxBonusAllowed = BigInt(totalAmountMinor) - couponDiscountMinor;
+        const requestedBonus = BigInt(dto.applyBonusMinor);
+        if (requestedBonus > maxBonusAllowed) {
+          throw new BadRequestError("Bonus amount cannot exceed remaining order total");
+        }
+        bonusAppliedMinor = await bonusesService.redeemForOrder(tx, {
+          customerUserId: userId,
+          orderId: createdOrder.id,
+          requestedMinor: requestedBonus,
+        });
+      }
+
+      const finalOrder =
+        couponDiscountMinor > 0n || bonusAppliedMinor > 0n
+          ? await tx.order.update({
+              where: { id: createdOrder.id },
+              data: {
+                couponDiscountMinor,
+                bonusAppliedMinor,
+                totalAmount: (() => {
+                  const net = BigInt(totalAmountMinor) - couponDiscountMinor - bonusAppliedMinor;
+                  if (net <= 0n) {
+                    throw new BadRequestError(
+                      "Net payable order total after discounts must remain positive",
+                    );
+                  }
+                  return Number(net) / 100;
+                })(),
+              },
+              include: {
+                items: true,
+                restaurant: true,
+                statusHistory: true,
+              },
+            })
+          : createdOrder;
+
       // Clear the customer's cart
       await tx.cartItem.deleteMany({ where: { cartId: cart.id } });
       await tx.cart.update({
@@ -334,7 +394,7 @@ export class OrdersService {
         data: { restaurantId: null },
       });
 
-      return createdOrder;
+      return finalOrder;
     });
 
     return serializeOrder(order);
@@ -343,8 +403,14 @@ export class OrdersService {
   async list(
     userId: string,
     userRole: string,
-    query: ListOrdersQueryDto
-  ): Promise<{ items: OrderResponseDto[]; total: number; page: number; limit: number; totalPages: number }> {
+    query: ListOrdersQueryDto,
+  ): Promise<{
+    items: OrderResponseDto[];
+    total: number;
+    page: number;
+    limit: number;
+    totalPages: number;
+  }> {
     const where: OrderWhereInput = {};
 
     if (query.status) {
@@ -357,7 +423,8 @@ export class OrdersService {
 
     if (userRole === "CUSTOMER") {
       const profile = await prisma.customerProfile.findUnique({ where: { userId } });
-      if (!profile) return { items: [], total: 0, page: query.page, limit: query.limit, totalPages: 1 };
+      if (!profile)
+        return { items: [], total: 0, page: query.page, limit: query.limit, totalPages: 1 };
       where.customerId = profile.id;
     } else if (userRole === "RIDER") {
       const riderProfile = await prisma.riderProfile.findUnique({ where: { userId } });
@@ -487,9 +554,12 @@ export class OrdersService {
     userId: string,
     userRole: string,
     orderId: string,
-    dto: CancelOrderRequestDto
+    dto: CancelOrderRequestDto,
   ): Promise<OrderResponseDto> {
-    const order = await prisma.order.findUnique({ where: { id: orderId } });
+    const order = await prisma.order.findUnique({
+      where: { id: orderId },
+      include: { customer: { select: { userId: true } } },
+    });
     if (!order) {
       throw new NotFoundError("Order not found");
     }
@@ -500,12 +570,18 @@ export class OrdersService {
         throw new ForbiddenError("You are not authorized to cancel another customer's order");
       }
     } else if (userRole !== "ADMIN") {
-      throw new ForbiddenError("Only the ordering customer or an administrator can cancel this order");
+      throw new ForbiddenError(
+        "Only the ordering customer or an administrator can cancel this order",
+      );
     }
 
-    if (order.status !== "PENDING_PAYMENT" && order.status !== "PENDING" && order.status !== "CONFIRMED") {
+    if (
+      order.status !== "PENDING_PAYMENT" &&
+      order.status !== "PENDING" &&
+      order.status !== "CONFIRMED"
+    ) {
       throw new BadRequestError(
-        `Order cannot be cancelled in status: ${order.status}. Orders can only be cancelled before preparation begins.`
+        `Order cannot be cancelled in status: ${order.status}. Orders can only be cancelled before preparation begins.`,
       );
     }
 
@@ -561,7 +637,12 @@ export class OrdersService {
         }
       }
 
-      if (userRole === "ADMIN" && "auditLog" in tx && tx.auditLog && typeof tx.auditLog.create === "function") {
+      if (
+        userRole === "ADMIN" &&
+        "auditLog" in tx &&
+        tx.auditLog &&
+        typeof tx.auditLog.create === "function"
+      ) {
         await tx.auditLog.create({
           data: {
             actorUserId: userId,
@@ -575,6 +656,44 @@ export class OrdersService {
         });
       }
 
+      if (
+        "couponRedemption" in tx &&
+        tx.couponRedemption &&
+        typeof tx.couponRedemption.findUnique === "function"
+      ) {
+        const redemption = await tx.couponRedemption.findUnique({
+          where: { orderId },
+          select: { status: true },
+        });
+        if (redemption && (redemption.status === "APPLIED" || redemption.status === "CONSUMED")) {
+          await couponsService.restoreForOrder(
+            {
+              orderId,
+              triggerType: "QUALIFYING_CANCELLATION",
+              reason: dto.reason,
+              idempotencyKey: `cancel-restore:${orderId}`,
+              actorUserId: userId,
+            },
+            tx,
+          );
+        }
+      }
+
+      if (
+        BigInt((order as { bonusAppliedMinor?: bigint | number }).bonusAppliedMinor ?? 0) > 0n &&
+        "bonusTransaction" in tx &&
+        tx.bonusTransaction &&
+        typeof tx.bonusTransaction.findMany === "function"
+      ) {
+        await bonusesService.releaseOrderBonus(tx, {
+          orderId,
+          customerUserId: order.customer.userId,
+          isPaid: cancelledOrder.payment?.status === "SUCCESS",
+          actorUserId: userId,
+          reason: dto.reason,
+        });
+      }
+
       return cancelledOrder;
     });
 
@@ -584,14 +703,16 @@ export class OrdersService {
   private async verifyOrderRestaurantAccess(
     userId: string,
     userRole: string,
-    restaurantId: string
+    restaurantId: string,
   ): Promise<void> {
     if (userRole === "ADMIN") {
       return;
     }
 
     if (userRole !== "RESTAURANT_STAFF") {
-      throw new ForbiddenError("Only authorized restaurant staff or administrators can perform this action");
+      throw new ForbiddenError(
+        "Only authorized restaurant staff or administrators can perform this action",
+      );
     }
 
     const membership = await prisma.restaurantStaffMembership.findFirst({
@@ -607,11 +728,7 @@ export class OrdersService {
     }
   }
 
-  async acceptOrder(
-    userId: string,
-    userRole: string,
-    orderId: string
-  ): Promise<OrderResponseDto> {
+  async acceptOrder(userId: string, userRole: string, orderId: string): Promise<OrderResponseDto> {
     const order = await prisma.order.findUnique({
       where: { id: orderId },
       include: { customer: { select: { userId: true } } },
@@ -631,7 +748,9 @@ export class OrdersService {
       });
 
       if (transitioned.count === 0) {
-        throw new BadRequestError("Order status changed concurrently and can no longer be accepted");
+        throw new BadRequestError(
+          "Order status changed concurrently and can no longer be accepted",
+        );
       }
 
       await tx.orderStatusHistory.create({
@@ -667,7 +786,7 @@ export class OrdersService {
   async markOrderReady(
     userId: string,
     userRole: string,
-    orderId: string
+    orderId: string,
   ): Promise<OrderResponseDto> {
     const order = await prisma.order.findUnique({
       where: { id: orderId },
@@ -762,7 +881,7 @@ export class OrdersService {
     userId: string,
     userRole: string,
     orderId: string,
-    dto: RejectOrderRequestDto
+    dto: RejectOrderRequestDto,
   ): Promise<OrderResponseDto> {
     const order = await prisma.order.findUnique({
       where: { id: orderId },

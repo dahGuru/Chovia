@@ -24,6 +24,9 @@ import {
 } from "../../utils/money.js";
 import { serializeOrder } from "../orders/orders.service.js";
 import type { OrderResponseDto } from "../orders/dto/order.dto.js";
+import { paymentsService } from "../payments/payments.service.js";
+import { paystackService } from "../../integrations/paystack/paystack.service.js";
+import { commissionService } from "../pricing/commission.service.js";
 import {
   identityChangeValuesSchema,
   type IdentityChangeRequestResponseDto,
@@ -272,7 +275,7 @@ export class AdminService {
   async updateRestaurantStatus(
     adminUserId: string,
     restaurantId: string,
-    dto: UpdateRestaurantStatusDto
+    dto: UpdateRestaurantStatusDto,
   ): Promise<{ status: string }> {
     const restaurant = await prisma.restaurant.findUnique({ where: { id: restaurantId } });
     if (!restaurant) throw new NotFoundError("Restaurant not found");
@@ -435,7 +438,7 @@ export class AdminService {
   async updateRiderStatus(
     adminUserId: string,
     riderId: string,
-    dto: UpdateRiderStatusByAdminDto
+    dto: UpdateRiderStatusByAdminDto,
   ): Promise<{ status: string }> {
     const rider = await prisma.riderProfile.findUnique({
       where: { id: riderId },
@@ -471,7 +474,11 @@ export class AdminService {
           action: auditAction,
           entityType: "RiderProfile",
           entityId: riderId,
-          before: { status: rider.status, isOnline: rider.isOnline, isAvailable: rider.isAvailable },
+          before: {
+            status: rider.status,
+            isOnline: rider.isOnline,
+            isAvailable: rider.isAvailable,
+          },
           after: { status: r.status, isOnline: r.isOnline, isAvailable: r.isAvailable },
           metadata: { status: dto.status, reason: dto.reason ?? null },
         },
@@ -572,7 +579,7 @@ export class AdminService {
   async updateUserStatus(
     adminUserId: string,
     targetUserId: string,
-    dto: UpdateUserStatusByAdminDto
+    dto: UpdateUserStatusByAdminDto,
   ): Promise<{ id: string; status: string }> {
     if (targetUserId === adminUserId) {
       throw new ForbiddenError("You cannot modify your own administrator account status");
@@ -644,7 +651,7 @@ export class AdminService {
 
   async createCuisine(
     adminUserId: string,
-    dto: CreateCuisineRequestDto
+    dto: CreateCuisineRequestDto,
   ): Promise<AdminCuisineResponseDto> {
     const existing = await prisma.cuisineCategory.findFirst({
       where: { name: { equals: dto.name, mode: "insensitive" } },
@@ -688,7 +695,7 @@ export class AdminService {
   async updateCuisine(
     adminUserId: string,
     cuisineId: string,
-    dto: UpdateCuisineRequestDto
+    dto: UpdateCuisineRequestDto,
   ): Promise<AdminCuisineResponseDto> {
     const existing = await prisma.cuisineCategory.findUnique({ where: { id: cuisineId } });
     if (!existing) throw new NotFoundError("Cuisine not found");
@@ -760,7 +767,7 @@ export class AdminService {
 
   async createGlobalCategory(
     adminUserId: string,
-    dto: CreateGlobalCategoryRequestDto
+    dto: CreateGlobalCategoryRequestDto,
   ): Promise<AdminGlobalCategoryResponseDto> {
     const slug = dto.slug || `${dto.kind.toLowerCase()}-${toSlug(dto.name)}`;
 
@@ -770,7 +777,9 @@ export class AdminService {
       },
     });
     if (duplicate) {
-      throw new ConflictError(`Global category "${dto.name}" (${dto.kind}) or slug "${slug}" already exists`);
+      throw new ConflictError(
+        `Global category "${dto.name}" (${dto.kind}) or slug "${slug}" already exists`,
+      );
     }
 
     const created = await prisma.$transaction(async (tx) => {
@@ -816,7 +825,7 @@ export class AdminService {
   async updateGlobalCategory(
     adminUserId: string,
     categoryId: string,
-    dto: UpdateGlobalCategoryRequestDto
+    dto: UpdateGlobalCategoryRequestDto,
   ): Promise<AdminGlobalCategoryResponseDto> {
     const existing = await prisma.globalCategory.findUnique({ where: { id: categoryId } });
     if (!existing) throw new NotFoundError("Global category not found");
@@ -828,7 +837,10 @@ export class AdminService {
     const duplicate = await prisma.globalCategory.findFirst({
       where: {
         id: { not: categoryId },
-        OR: [{ slug: nextSlug }, { kind: nextKind, name: { equals: nextName, mode: "insensitive" } }],
+        OR: [
+          { slug: nextSlug },
+          { kind: nextKind, name: { equals: nextName, mode: "insensitive" } },
+        ],
       },
     });
     if (duplicate) {
@@ -856,7 +868,12 @@ export class AdminService {
           action: "UPDATE",
           entityType: "GlobalCategory",
           entityId: categoryId,
-          before: { name: existing.name, slug: existing.slug, kind: existing.kind, isActive: existing.isActive },
+          before: {
+            name: existing.name,
+            slug: existing.slug,
+            kind: existing.kind,
+            isActive: existing.isActive,
+          },
           after: { name: cat.name, slug: cat.slug, kind: cat.kind, isActive: cat.isActive },
         },
       });
@@ -963,6 +980,7 @@ export class AdminService {
       prisma.payment.findMany({
         where,
         include: {
+          attempts: { orderBy: { attemptNumber: "asc" } },
           order: {
             include: {
               restaurant: { select: { name: true } },
@@ -1014,6 +1032,14 @@ export class AdminService {
           activeReservedRefundMinor,
           remainingRefundableMinor,
           paidAt: p.paidAt ? p.paidAt.toISOString() : null,
+          attempts: p.attempts.map((attempt) => ({
+            reference: attempt.reference,
+            attemptNumber: attempt.attemptNumber,
+            status: attempt.status,
+            amountMinor: Math.round(Number(attempt.amount) * 100),
+            currency: attempt.currency,
+            completedAt: attempt.completedAt?.toISOString() ?? null,
+          })),
           createdAt: p.createdAt.toISOString(),
         };
       }),
@@ -1022,6 +1048,73 @@ export class AdminService {
       limit: query.limit,
       totalPages: Math.ceil(total / query.limit) || 1,
     };
+  }
+
+  async reconcilePayment(
+    paymentId: string,
+    adminUserId: string,
+    reason: string,
+  ): Promise<{ reconciled: boolean; status: string; reason?: string }> {
+    const result = await paymentsService.reconcilePayment(paymentId);
+    await prisma.auditLog.create({
+      data: {
+        actorUserId: adminUserId,
+        action: "OTHER",
+        entityType: "Payment",
+        entityId: paymentId,
+        metadata: { reason, result },
+      },
+    });
+    return result;
+  }
+
+  async reconcileWithdrawal(withdrawalId: string, adminUserId: string, reason: string) {
+    const withdrawal = await prisma.withdrawalRequest.findUnique({ where: { id: withdrawalId } });
+    if (!withdrawal) throw new NotFoundError("Withdrawal request not found");
+    const transfer = await paystackService.verifyTransfer(withdrawal.reference);
+    if (
+      transfer.status === "success" ||
+      transfer.status === "failed" ||
+      transfer.status === "reversed"
+    ) {
+      const eventType = `transfer.${transfer.status}` as const;
+      await paymentsService.handleTransferWebhook(eventType, {
+        reference: transfer.reference,
+        amount: transfer.amountMinor,
+        currency: transfer.currency,
+        status: transfer.status,
+        ...(transfer.transferCode ? { transfer_code: transfer.transferCode } : {}),
+        ...(transfer.providerId ? { id: transfer.providerId } : {}),
+      });
+    } else {
+      await prisma.withdrawalRequest.updateMany({
+        where: {
+          id: withdrawal.id,
+          status: { in: ["RESERVED", "PROCESSING", "RECONCILIATION_REQUIRED"] },
+        },
+        data: { status: "RECONCILIATION_REQUIRED" },
+      });
+    }
+    const updated = await prisma.withdrawalRequest.findUniqueOrThrow({
+      where: { id: withdrawal.id },
+    });
+    await prisma.auditLog.create({
+      data: {
+        actorUserId: adminUserId,
+        action: "OTHER",
+        entityType: "WithdrawalRequest",
+        entityId: withdrawal.id,
+        before: { status: withdrawal.status },
+        after: { status: updated.status, providerStatus: transfer.status },
+        metadata: {
+          reason,
+          reference: withdrawal.reference,
+          amountMinor: Number(withdrawal.amountMinor),
+          currency: withdrawal.currency,
+        },
+      },
+    });
+    return { id: updated.id, status: updated.status, providerStatus: transfer.status };
   }
 
   async listRefunds(query: ListAdminRefundsQueryDto): Promise<{
@@ -1075,17 +1168,18 @@ export class AdminService {
   }
 
   async getPricingConfigsReadOnly(): Promise<AdminPricingConfigsResponseDto> {
-    const [commissions, deliveryPricing] = await Promise.all([
+    const [commissions, deliveryPricing, defaultCommissionRateBps] = await Promise.all([
       prisma.commissionConfig.findMany({ orderBy: [{ status: "asc" }, { effectiveFrom: "desc" }] }),
       prisma.deliveryPricingConfig.findMany({
         orderBy: [{ status: "asc" }, { effectiveFrom: "desc" }],
       }),
+      commissionService.getDefaultRateBps(),
     ]);
 
     return {
       readOnly: true,
       lockNotice:
-        "Pricing & commission edits are locked pending final approval of dual percentage / fixed-NGN configuration rules and Order.platformFee schema reconciliation.",
+        "Restaurant commission changes are versioned and apply only to orders created after their effective time; historical order snapshots are retained.",
       activeFormula: {
         baseDeliveryFeeMinor: BASE_DELIVERY_FEE_MINOR,
         perKmDeliveryFeeMinor: PER_KM_DELIVERY_FEE_MINOR,
@@ -1093,12 +1187,14 @@ export class AdminService {
         platformFeeEnabled: isCustomerPlatformFeeEnabled(),
         platformFeePercent: 3,
         platformFeeMinimumMinor: DEFAULT_PLATFORM_FEE_MINOR,
-        restaurantCommissionPercent: 15,
+        restaurantCommissionPercent: defaultCommissionRateBps / 100,
         deliveryCommissionPercent: 20,
       },
       commissions: commissions.map((c) => ({
         id: c.id,
         type: c.type,
+        restaurantId: c.restaurantId,
+        rateBps: c.rateBps,
         amount: Number(c.amount),
         status: c.status,
         effectiveFrom: c.effectiveFrom.toISOString(),
@@ -1118,9 +1214,13 @@ export class AdminService {
     };
   }
 
-  async listAuditLogs(
-    query: ListAuditLogsQueryDto
-  ): Promise<{ items: AuditLogResponseDto[]; total: number; page: number; limit: number; totalPages: number }> {
+  async listAuditLogs(query: ListAuditLogsQueryDto): Promise<{
+    items: AuditLogResponseDto[];
+    total: number;
+    page: number;
+    limit: number;
+    totalPages: number;
+  }> {
     const where: AuditLogWhereInput = {};
     if (query.entityType) where.entityType = query.entityType;
     if (query.entityId) where.entityId = query.entityId;
@@ -1216,7 +1316,7 @@ export class AdminService {
   async approveIdentityChangeRequest(
     adminUserId: string,
     requestId: string,
-    dto: ApproveIdentityChangeRequestDto
+    dto: ApproveIdentityChangeRequestDto,
   ): Promise<IdentityChangeRequestResponseDto> {
     const updated = await prisma.$transaction(async (tx) => {
       const request = await tx.restaurantIdentityChangeRequest.findUnique({
@@ -1266,10 +1366,8 @@ export class AdminService {
       if (proposed.restaurantPhone !== undefined) restaurantUpdate.phone = proposed.restaurantPhone;
 
       const userUpdate: Record<string, unknown> = {};
-      const emailChanged =
-        proposed.ownerEmail !== undefined && proposed.ownerEmail !== owner.email;
-      const phoneChanged =
-        proposed.ownerPhone !== undefined && proposed.ownerPhone !== owner.phone;
+      const emailChanged = proposed.ownerEmail !== undefined && proposed.ownerEmail !== owner.email;
+      const phoneChanged = proposed.ownerPhone !== undefined && proposed.ownerPhone !== owner.phone;
 
       if (emailChanged && proposed.ownerEmail) {
         const collision = await tx.user.findUnique({
@@ -1277,7 +1375,9 @@ export class AdminService {
           select: { id: true },
         });
         if (collision && collision.id !== owner.id) {
-          throw new ConflictError("Proposed owner email address is already used by another account");
+          throw new ConflictError(
+            "Proposed owner email address is already used by another account",
+          );
         }
         userUpdate.email = proposed.ownerEmail;
         userUpdate.emailVerified = false;
@@ -1398,7 +1498,7 @@ export class AdminService {
   async rejectIdentityChangeRequest(
     adminUserId: string,
     requestId: string,
-    dto: RejectIdentityChangeRequestDto
+    dto: RejectIdentityChangeRequestDto,
   ): Promise<IdentityChangeRequestResponseDto> {
     const updated = await prisma.$transaction(async (tx) => {
       const request = await tx.restaurantIdentityChangeRequest.findUnique({

@@ -324,7 +324,7 @@ export default function AdminOrdersPage() {
                 ...(orderDetail.restaurantCommissionMinor !== undefined
                   ? [
                       {
-                        label: "Restaurant Commission (15%)",
+                        label: `Restaurant Commission (${((orderDetail.restaurantCommissionRateBps ?? 1500) / 100).toFixed(2).replace(/\.00$/, "")}%)`,
                         value: formatNairaFromMinor(orderDetail.restaurantCommissionMinor),
                         mono: true,
                       },

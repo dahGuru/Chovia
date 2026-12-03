@@ -9,7 +9,7 @@ This repository contains multiple independently configured applications. Do not 
 3. Set distinct `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, and `OTP_HMAC_SECRET` (at least 32 characters each). Development defaults exist in code for `development`/`test`, but explicit local values are preferable.
 4. Set `KYC_ENCRYPTION_KEY` to a 64-character hex string (32 bytes for AES-256-GCM encryption of rider NIN/BVN/ID numbers and bank account numbers). In production/staging this is mandatory and default dev keys are rejected.
 5. Configure the integrations you intend to test. Placeholder Paystack, Cloudinary, Resend, and Google Maps values are not usable credentials:
-   - **Paystack (`PAYSTACK_SECRET_KEY`, `PAYSTACK_PUBLIC_KEY`, `PAYSTACK_WEBHOOK_SECRET`)**: Real Paystack test keys (`sk_test_...`) work in local development; `sk_live_...` is strictly required in production.
+   - **Paystack (`PAYSTACK_SECRET_KEY`, `PAYSTACK_PUBLIC_KEY`)**: Real Paystack test keys (`sk_test_...`) work in development/staging; `sk_live_...` is required in production. Paystack webhook signatures are checked with the secret key.
    - **Cloudinary (`CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`)**: Required when `MOCK_INTEGRATIONS=false` for avatar uploads and private authenticated KYC document uploads.
    - **Resend (`RESEND_API_KEY`, `EMAIL_FROM`)**: Requires a valid `re_...` key for OTP/password-reset email delivery when `MOCK_INTEGRATIONS=false`.
    - **Mapping Stack (`MAP_STACK`)**: Select `GOOGLE`, `GEOAPIFY_MAPLIBRE`, or `OPENSTREETMAP` (default `GOOGLE`). Only credentials for the active `MAP_STACK` are required when `MOCK_INTEGRATIONS=false`:
@@ -43,6 +43,7 @@ A physical phone's `localhost` refers to the phone, not the development computer
 After creating or changing a mobile `.env`, stop and restart Expo (clearing cache if needed, e.g. `npx expo start -c`) so the `EXPO_PUBLIC_` variable is embedded in the app bundle. These variables are public client configuration: never put API secrets, database credentials, JWT secrets, `KYC_ENCRYPTION_KEY`, or provider secret keys in a mobile `.env` file.
 
 Runtime behavior in `apps/mobile/customer/utils/env.ts` and `apps/mobile/rider/utils/env.ts`:
+
 - Emulators/simulators and Web resolve to `http://10.0.2.2:4000/api/v1` (Android emulator) or `http://localhost:4000/api/v1` (iOS simulator/Web) when `EXPO_PUBLIC_API_URL` is unset.
 - Physical devices (`Constants.isDevice === true`) **refuse** to silently fall back to `localhost` or a hardcoded LAN IP and display a clear diagnostic configuration error until `EXPO_PUBLIC_API_URL` is configured.
 

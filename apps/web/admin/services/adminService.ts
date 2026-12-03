@@ -3,6 +3,8 @@
 import { ApiClientError } from "@chovia/web-ui";
 import { adminApi } from "./api";
 import type {
+  AdminBonusGrantDto,
+  AdminCouponDto,
   AdminCuisineDto,
   AdminCustomerDto,
   AdminGlobalCategoryDto,
@@ -14,6 +16,8 @@ import type {
   AdminRefundDto,
   AdminRestaurantDto,
   AdminRiderDto,
+  AdminSettlementDto,
+  AdminWalletRefundDto,
   AuditLogDto,
   PaginatedResponse,
   PaymentStatus,
@@ -54,7 +58,7 @@ export const adminService = {
   }): Promise<PaginatedResponse<AdminRestaurantDto>> {
     const { data } = await adminApi.get<PaginatedResponse<AdminRestaurantDto>>(
       "/admin/restaurants",
-      { params }
+      { params },
     );
     return data;
   },
@@ -62,11 +66,11 @@ export const adminService = {
   async updateRestaurantStatus(
     restaurantId: string,
     status: RestaurantStatus,
-    reason?: string
+    reason?: string,
   ): Promise<{ status: string }> {
     const { data } = await adminApi.patch<{ status: string }>(
       `/admin/restaurants/${restaurantId}/status`,
-      { status, ...(reason ? { reason } : {}) }
+      { status, ...(reason ? { reason } : {}) },
     );
     return data;
   },
@@ -86,7 +90,7 @@ export const adminService = {
   async updateRiderStatus(
     riderId: string,
     status: RiderStatus,
-    reason?: string
+    reason?: string,
   ): Promise<{ status: string }> {
     const { data } = await adminApi.patch<{ status: string }>(`/admin/riders/${riderId}/status`, {
       status,
@@ -102,7 +106,7 @@ export const adminService = {
   }): Promise<PaginatedResponse<RiderKycApplicationDto>> {
     const { data } = await adminApi.get<PaginatedResponse<RiderKycApplicationDto>>(
       "/admin/riders/applications",
-      { params }
+      { params },
     );
     return data;
   },
@@ -115,7 +119,7 @@ export const adminService = {
   async approveKycApplication(id: string, notes?: string): Promise<RiderKycApplicationDto> {
     const { data } = await adminApi.post<RiderKycApplicationDto>(
       `/admin/riders/applications/${id}/approve`,
-      notes ? { notes } : {}
+      notes ? { notes } : {},
     );
     return data;
   },
@@ -123,11 +127,11 @@ export const adminService = {
   async rejectKycApplication(
     id: string,
     reason: string,
-    notes?: string
+    notes?: string,
   ): Promise<RiderKycApplicationDto> {
     const { data } = await adminApi.post<RiderKycApplicationDto>(
       `/admin/riders/applications/${id}/reject`,
-      { reason, ...(notes ? { notes } : {}) }
+      { reason, ...(notes ? { notes } : {}) },
     );
     return data;
   },
@@ -147,11 +151,11 @@ export const adminService = {
   async updateUserStatus(
     userId: string,
     status: UserStatus,
-    reason?: string
+    reason?: string,
   ): Promise<{ id: string; status: string }> {
     const { data } = await adminApi.patch<{ id: string; status: string }>(
       `/admin/users/${userId}/status`,
-      { status, ...(reason ? { reason } : {}) }
+      { status, ...(reason ? { reason } : {}) },
     );
     return data;
   },
@@ -172,7 +176,7 @@ export const adminService = {
 
   async updateCuisine(
     cuisineId: string,
-    payload: { name?: string; imageUrl?: string | null; isActive?: boolean }
+    payload: { name?: string; imageUrl?: string | null; isActive?: boolean },
   ): Promise<AdminCuisineDto> {
     const { data } = await adminApi.patch<AdminCuisineDto>(`/admin/cuisines/${cuisineId}`, payload);
     return data;
@@ -208,18 +212,24 @@ export const adminService = {
       imageUrl?: string | null;
       sortOrder?: number;
       isActive?: boolean;
-    }
+    },
   ): Promise<AdminGlobalCategoryDto> {
     const { data } = await adminApi.patch<AdminGlobalCategoryDto>(
       `/admin/categories/${categoryId}`,
-      payload
+      payload,
     );
     return data;
   },
 
   async uploadTaxonomyImage(file: File, folder: "cuisines" | "categories"): Promise<string> {
-    if (!ALLOWED_IMAGE_MIME_TYPES.includes(file.type as (typeof ALLOWED_IMAGE_MIME_TYPES)[number])) {
-      throw new ApiClientError(400, "INVALID_FILE_TYPE", "Only JPG, PNG, and WEBP images are allowed.");
+    if (
+      !ALLOWED_IMAGE_MIME_TYPES.includes(file.type as (typeof ALLOWED_IMAGE_MIME_TYPES)[number])
+    ) {
+      throw new ApiClientError(
+        400,
+        "INVALID_FILE_TYPE",
+        "Only JPG, PNG, and WEBP images are allowed.",
+      );
     }
     if (file.size <= 0 || file.size > MAX_UPLOAD_BYTES) {
       throw new ApiClientError(400, "FILE_TOO_LARGE", "Image must be under 5 MB.");
@@ -281,6 +291,17 @@ export const adminService = {
     return data;
   },
 
+  async reconcilePayment(
+    paymentId: string,
+    reason: string,
+  ): Promise<{ reconciled: boolean; status: string; reason?: string }> {
+    const { data } = await adminApi.post<{ reconciled: boolean; status: string; reason?: string }>(
+      `/admin/payments/${paymentId}/reconcile`,
+      { reason },
+    );
+    return data;
+  },
+
   async requestRefund(payload: {
     orderId: string;
     amountMinor?: number;
@@ -315,30 +336,213 @@ export const adminService = {
   }): Promise<PaginatedResponse<AdminIdentityChangeRequestDto>> {
     const { data } = await adminApi.get<PaginatedResponse<AdminIdentityChangeRequestDto>>(
       "/admin/identity-change-requests",
-      { params }
+      { params },
     );
     return data;
   },
 
   async approveIdentityChangeRequest(
     requestId: string,
-    notes?: string
+    notes?: string,
   ): Promise<AdminIdentityChangeRequestDto> {
     const { data } = await adminApi.post<AdminIdentityChangeRequestDto>(
       `/admin/identity-change-requests/${requestId}/approve`,
-      notes ? { notes } : {}
+      notes ? { notes } : {},
     );
     return data;
   },
 
   async rejectIdentityChangeRequest(
     requestId: string,
-    reason: string
+    reason: string,
   ): Promise<AdminIdentityChangeRequestDto> {
     const { data } = await adminApi.post<AdminIdentityChangeRequestDto>(
       `/admin/identity-change-requests/${requestId}/reject`,
-      { reason }
+      { reason },
     );
+    return data;
+  },
+
+  async updateDefaultCommissionRate(rateBps: number, idempotencyKey: string) {
+    const { data } = await adminApi.put(
+      "/admin/pricing-configs/restaurant-commission",
+      { rateBps },
+      { headers: { "Idempotency-Key": idempotencyKey } },
+    );
+    return data;
+  },
+
+  async updateRestaurantCommissionRate(
+    restaurantId: string,
+    rateBps: number,
+    idempotencyKey: string,
+  ) {
+    const { data } = await adminApi.put(
+      `/admin/restaurants/${restaurantId}/commission-config`,
+      { rateBps },
+      { headers: { "Idempotency-Key": idempotencyKey } },
+    );
+    return data;
+  },
+
+  async listSettlements(params: {
+    restaurantId?: string;
+    status?: string;
+    page?: number;
+    limit?: number;
+  }): Promise<PaginatedResponse<AdminSettlementDto>> {
+    const { data } = await adminApi.get<PaginatedResponse<AdminSettlementDto>>(
+      "/admin/settlements",
+      { params },
+    );
+    return data;
+  },
+
+  async generateWeeklySettlements(
+    payload: { periodStart: string; periodEnd: string; restaurantId?: string },
+    idempotencyKey: string,
+  ) {
+    const { data } = await adminApi.post("/admin/settlements/generate", payload, {
+      headers: { "Idempotency-Key": idempotencyKey },
+    });
+    return data;
+  },
+
+  async approveSettlement(settlementId: string, reason: string): Promise<AdminSettlementDto> {
+    const { data } = await adminApi.post<AdminSettlementDto>(
+      `/admin/settlements/${settlementId}/approve`,
+      { reason },
+    );
+    return data;
+  },
+
+  async rejectSettlement(settlementId: string, reason: string): Promise<AdminSettlementDto> {
+    const { data } = await adminApi.post<AdminSettlementDto>(
+      `/admin/settlements/${settlementId}/reject`,
+      { reason },
+    );
+    return data;
+  },
+
+  async initiateSettlementPayout(
+    settlementId: string,
+    idempotencyKey: string,
+    reason?: string,
+  ): Promise<AdminSettlementDto> {
+    const { data } = await adminApi.post<AdminSettlementDto>(
+      `/admin/settlements/${settlementId}/payout`,
+      reason ? { reason } : {},
+      { headers: { "Idempotency-Key": idempotencyKey } },
+    );
+    return data;
+  },
+
+  async reconcileSettlement(settlementId: string, reason: string): Promise<AdminSettlementDto> {
+    const { data } = await adminApi.post<AdminSettlementDto>(
+      `/admin/settlements/${settlementId}/reconcile`,
+      { reason },
+    );
+    return data;
+  },
+
+  async listWalletRefunds(params: {
+    status?: string;
+    page?: number;
+    limit?: number;
+  }): Promise<PaginatedResponse<AdminWalletRefundDto>> {
+    const { data } = await adminApi.get<PaginatedResponse<AdminWalletRefundDto>>(
+      "/admin/wallet-refunds",
+      { params },
+    );
+    return data;
+  },
+
+  async approveWalletRefund(
+    walletRefundId: string,
+    reason: string,
+  ): Promise<AdminWalletRefundDto> {
+    const { data } = await adminApi.post<AdminWalletRefundDto>(
+      `/admin/wallet-refunds/${walletRefundId}/approve`,
+      { reason },
+    );
+    return data;
+  },
+
+  async rejectWalletRefund(
+    walletRefundId: string,
+    reason: string,
+  ): Promise<AdminWalletRefundDto> {
+    const { data } = await adminApi.post<AdminWalletRefundDto>(
+      `/admin/wallet-refunds/${walletRefundId}/reject`,
+      { reason },
+    );
+    return data;
+  },
+
+  async listBonuses(params: {
+    status?: string;
+    page?: number;
+    limit?: number;
+  }): Promise<PaginatedResponse<AdminBonusGrantDto>> {
+    const { data } = await adminApi.get<PaginatedResponse<AdminBonusGrantDto>>("/admin/bonuses", {
+      params,
+    });
+    return data;
+  },
+
+  async issueBonus(
+    payload: {
+      customerUserId: string;
+      amountMinor: number;
+      reason: string;
+      fundingClassification: "PLATFORM_BONUS" | "SERVICE_RECOVERY_NONWITHDRAWABLE" | "MARKETING_CAMPAIGN";
+      grantReference: string;
+      expiresAt: string;
+    },
+    idempotencyKey: string,
+  ): Promise<AdminBonusGrantDto> {
+    const { data } = await adminApi.post<AdminBonusGrantDto>("/admin/bonuses", payload, {
+      headers: { "Idempotency-Key": idempotencyKey },
+    });
+    return data;
+  },
+
+  async reverseBonus(bonusGrantId: string, reason: string): Promise<AdminBonusGrantDto> {
+    const { data } = await adminApi.post<AdminBonusGrantDto>(
+      `/admin/bonuses/${bonusGrantId}/reverse`,
+      { reason },
+    );
+    return data;
+  },
+
+  async listCoupons(): Promise<{ items: AdminCouponDto[] }> {
+    const { data } = await adminApi.get<{ items: AdminCouponDto[] }>("/admin/coupons");
+    return data;
+  },
+
+  async createCoupon(payload: {
+    code: string;
+    name: string;
+    discountType: "FIXED_MINOR" | "PERCENTAGE_BPS";
+    discountValue: number;
+    minOrderSubtotalMinor: number;
+    expiresAt: string;
+  }): Promise<AdminCouponDto> {
+    const { data } = await adminApi.post<AdminCouponDto>("/admin/coupons", payload);
+    return data;
+  },
+
+  async restoreCoupon(
+    payload: {
+      orderId: string;
+      triggerType: "APPROVED_REFUND" | "QUALIFYING_CANCELLATION";
+      reason: string;
+    },
+    idempotencyKey: string,
+  ) {
+    const { data } = await adminApi.post("/admin/coupons/restore", payload, {
+      headers: { "Idempotency-Key": idempotencyKey },
+    });
     return data;
   },
 };

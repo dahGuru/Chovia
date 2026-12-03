@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Alert, Image, ScrollView, Text, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { router } from "expo-router";
+import { router, type Href } from "expo-router";
 import { Button } from "../../components/Button";
 import { ChevronRightIcon } from "../../components/Icons";
 import { EmptyState } from "../../components/StateViews";
@@ -98,6 +98,11 @@ export default function RiderProfileScreen() {
         </View>
 
         <View className="rounded-[20px] bg-chovia-card px-4 py-1">
+          <ProfileRow
+            title="Wallet & withdrawals"
+            subtitle="Earnings, bank accounts, and transfer status"
+            onPress={() => router.push("/profile/wallet" as Href)}
+          />
           <ProfileRow
             title="Edit Profile"
             subtitle="Update name and contact phone"

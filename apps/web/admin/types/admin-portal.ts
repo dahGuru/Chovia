@@ -216,6 +216,7 @@ export interface AdminOrderDto {
   totalAmountMinor: number;
   totalAmountFormatted: string;
   restaurantCommissionMinor?: number;
+  restaurantCommissionRateBps?: number;
   restaurantCommissionFormatted?: string;
   restaurantNetMinor?: number;
   restaurantNetFormatted?: string;
@@ -259,6 +260,15 @@ export interface AdminPaymentDto {
   activeReservedRefundMinor: number;
   remainingRefundableMinor: number;
   paidAt?: string | null;
+  attempts: Array<{
+    reference: string;
+    attemptNumber: number;
+    status:
+      "INITIALIZING" | "PENDING" | "SUCCESS" | "FAILED" | "ABANDONED" | "RECONCILIATION_REQUIRED";
+    amountMinor: number;
+    currency: string;
+    completedAt: string | null;
+  }>;
   createdAt: string;
 }
 
@@ -307,6 +317,8 @@ export interface AdminPricingConfigsDto {
   commissions: Array<{
     id: string;
     type: "RESTAURANT" | "DELIVERY";
+    restaurantId?: string | null;
+    rateBps?: number | null;
     amount: number;
     status: "ACTIVE" | "INACTIVE";
     effectiveFrom: string;
@@ -343,4 +355,81 @@ export interface AdminIdentityChangeRequestDto {
   reviewedAt?: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface AdminSettlementDto {
+  id: string;
+  restaurantId: string;
+  restaurantName?: string;
+  periodStart: string;
+  periodEnd: string;
+  grossMinor: number;
+  commissionMinor: number;
+  adjustmentMinor: number;
+  netPayableMinor: number;
+  currency: string;
+  status: string;
+  payoutReference: string | null;
+  providerTransferCode: string | null;
+  bankAccountId: string | null;
+  ledgerTransactionId: string | null;
+  reviewReason: string | null;
+  failureReason: string | null;
+  reviewedByUserId: string | null;
+  reviewedAt: string | null;
+  processedAt: string | null;
+  completedAt: string | null;
+  createdAt: string;
+  lineCount?: number;
+}
+
+export interface AdminWalletRefundDto {
+  id: string;
+  orderId: string;
+  orderNumber?: string;
+  paymentId: string;
+  customerUserId: string;
+  customerName?: string;
+  amountMinor: number;
+  currency: string;
+  status: string;
+  eligibilityType: string;
+  reason: string;
+  reviewReason: string | null;
+  failureReason: string | null;
+  ledgerTransactionId: string | null;
+  createdAt: string;
+  creditedAt: string | null;
+}
+
+export interface AdminBonusGrantDto {
+  id: string;
+  customerUserId: string;
+  customerName?: string;
+  amountMinor: number;
+  remainingMinor: number;
+  currency: string;
+  reason: string;
+  fundingClassification: string;
+  grantReference: string;
+  status: string;
+  expiresAt: string;
+  createdAt: string;
+}
+
+export interface AdminCouponDto {
+  id: string;
+  code: string;
+  name: string;
+  discountType: string;
+  discountValue: number;
+  maxDiscountMinor: number | null;
+  minOrderSubtotalMinor: number;
+  fundingSource: string;
+  maxTotalRedemptions: number | null;
+  maxPerCustomer: number;
+  isActive: boolean;
+  startsAt: string;
+  expiresAt: string;
+  createdAt: string;
 }

@@ -9,11 +9,15 @@ export const updateRestaurantStatusSchema = z
   })
   .strict()
   .superRefine((val, ctx) => {
-    if ((val.status === "REJECTED" || val.status === "SUSPENDED") && (!val.reason || val.reason.length < 3)) {
+    if (
+      (val.status === "REJECTED" || val.status === "SUSPENDED") &&
+      (!val.reason || val.reason.length < 3)
+    ) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["reason"],
-        message: "A reason (minimum 3 characters) is required when rejecting or suspending a restaurant",
+        message:
+          "A reason (minimum 3 characters) is required when rejecting or suspending a restaurant",
       });
     }
   });
@@ -27,11 +31,15 @@ export const updateRiderStatusByAdminSchema = z
   })
   .strict()
   .superRefine((val, ctx) => {
-    if ((val.status === "SUSPENDED" || val.status === "DEACTIVATED") && (!val.reason || val.reason.length < 3)) {
+    if (
+      (val.status === "SUSPENDED" || val.status === "DEACTIVATED") &&
+      (!val.reason || val.reason.length < 3)
+    ) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["reason"],
-        message: "A reason (minimum 3 characters) is required when suspending or deactivating a rider",
+        message:
+          "A reason (minimum 3 characters) is required when suspending or deactivating a rider",
       });
     }
   });
@@ -45,11 +53,15 @@ export const updateUserStatusByAdminSchema = z
   })
   .strict()
   .superRefine((val, ctx) => {
-    if ((val.status === "SUSPENDED" || val.status === "DEACTIVATED") && (!val.reason || val.reason.length < 3)) {
+    if (
+      (val.status === "SUSPENDED" || val.status === "DEACTIVATED") &&
+      (!val.reason || val.reason.length < 3)
+    ) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["reason"],
-        message: "A reason (minimum 3 characters) is required when suspending or deactivating a user",
+        message:
+          "A reason (minimum 3 characters) is required when suspending or deactivating a user",
       });
     }
   });
@@ -112,7 +124,7 @@ export const adminOverviewResponseSchema = z
         date: z.string(),
         ordersCount: z.number().int().nonnegative(),
         gmvMinor: z.number().int().nonnegative(),
-      })
+      }),
     ),
   })
   .strict();
@@ -408,6 +420,30 @@ export const listAdminPaymentsQuerySchema = z.object({
 
 export type ListAdminPaymentsQueryDto = z.infer<typeof listAdminPaymentsQuerySchema>;
 
+export const reconcileAdminPaymentParamsSchema = z
+  .object({ paymentId: z.string().uuid() })
+  .strict();
+export const reconcileAdminPaymentRequestSchema = z
+  .object({ reason: z.string().trim().min(5).max(500) })
+  .strict();
+export const reconcileAdminPaymentResponseSchema = z
+  .object({
+    reconciled: z.boolean(),
+    status: z.string(),
+    reason: z.string().optional(),
+  })
+  .strict();
+export const reconcileAdminWithdrawalParamsSchema = z
+  .object({ withdrawalId: z.string().uuid() })
+  .strict();
+export const reconcileAdminWithdrawalResponseSchema = z
+  .object({
+    id: z.string().uuid(),
+    status: z.string(),
+    providerStatus: z.string(),
+  })
+  .strict();
+
 export const adminPaymentResponseSchema = z
   .object({
     id: z.string().uuid(),
@@ -426,6 +462,25 @@ export const adminPaymentResponseSchema = z
     activeReservedRefundMinor: z.number().int(),
     remainingRefundableMinor: z.number().int(),
     paidAt: z.string().nullable().optional(),
+    attempts: z.array(
+      z
+        .object({
+          reference: z.string(),
+          attemptNumber: z.number().int().positive(),
+          status: z.enum([
+            "INITIALIZING",
+            "PENDING",
+            "SUCCESS",
+            "FAILED",
+            "ABANDONED",
+            "RECONCILIATION_REQUIRED",
+          ]),
+          amountMinor: z.number().int(),
+          currency: z.string(),
+          completedAt: z.string().nullable(),
+        })
+        .strict(),
+    ),
     createdAt: z.string(),
   })
   .strict();
@@ -499,11 +554,13 @@ export const adminPricingConfigsResponseSchema = z
       z.object({
         id: z.string().uuid(),
         type: z.enum(["RESTAURANT", "DELIVERY"]),
+        restaurantId: z.string().uuid().nullable().optional(),
+        rateBps: z.number().int().min(0).max(10000).nullable().optional(),
         amount: z.number(),
         status: z.enum(["ACTIVE", "INACTIVE"]),
         effectiveFrom: z.string(),
         effectiveTo: z.string().nullable().optional(),
-      })
+      }),
     ),
     deliveryPricing: z.array(
       z.object({
@@ -516,7 +573,7 @@ export const adminPricingConfigsResponseSchema = z
         status: z.enum(["ACTIVE", "INACTIVE"]),
         effectiveFrom: z.string(),
         effectiveTo: z.string().nullable().optional(),
-      })
+      }),
     ),
   })
   .strict();

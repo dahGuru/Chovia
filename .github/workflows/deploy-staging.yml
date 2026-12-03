@@ -1,0 +1,156 @@
+name: Deploy Staging (OCI ARM64)
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Image tag to build and deploy (defaults to git SHA)"
+        required: false
+        type: string
+      rollback_tag:
+        description: "Previous known-good image tag to restore if health check fails"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+jobs:
+  build-and-push:
+    name: Build & Push ARM64 Images to GHCR
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Resolve image tag
+        id: meta
+        shell: bash
+        run: |
+          TAG="${{ github.event.inputs.image_tag }}"
+          if [ -z "$TAG" ]; then
+            TAG="sha-${GITHUB_SHA::12}"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push backend ARM64 image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: infra/docker/backend.Dockerfile
+          target: runtime
+          platforms: linux/arm64
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/chovia-backend:${{ steps.meta.outputs.tag }}
+            ghcr.io/${{ github.repository_owner }}/chovia-backend:staging-latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Build and push migrator ARM64 image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: infra/docker/backend.Dockerfile
+          target: migrator
+          platforms: linux/arm64
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/chovia-backend-migrator:${{ steps.meta.outputs.tag }}
+            ghcr.io/${{ github.repository_owner }}/chovia-backend-migrator:staging-latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Build and push web ARM64 images
+        uses: docker/build-push-action@v6
+        strategy:
+          fail-fast: false
+          matrix:
+            include:
+              - image: chovia-web-marketing
+                app_pkg: "@chovia/web-marketing"
+                app_dir: apps/web/marketing
+                app_port: "3000"
+              - image: chovia-web-restaurant
+                app_pkg: "@chovia/web-restaurant"
+                app_dir: apps/web/restaurant
+                app_port: "3001"
+              - image: chovia-web-admin
+                app_pkg: "@chovia/web-admin"
+                app_dir: apps/web/admin
+                app_port: "3002"
+        with:
+          context: .
+          file: infra/docker/web.Dockerfile
+          platforms: linux/arm64
+          push: true
+          build-args: |
+            APP_PKG=${{ matrix.app_pkg }}
+            APP_DIR=${{ matrix.app_dir }}
+            APP_PORT=${{ matrix.app_port }}
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/${{ matrix.image }}:${{ steps.meta.outputs.tag }}
+            ghcr.io/${{ github.repository_owner }}/${{ matrix.image }}:staging-latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy-staging:
+    name: Deploy to OCI Staging VM
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 15
+    steps:
+      - name: Deploy with health-check and rollback safeguard
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.OCI_STAGING_HOST }}
+          username: ${{ secrets.OCI_STAGING_USER }}
+          key: ${{ secrets.OCI_STAGING_SSH_KEY }}
+          fingerprint: ${{ secrets.OCI_STAGING_SSH_FINGERPRINT }}
+          script: |
+            set -euo pipefail
+            cd /opt/chovia
+            echo "${{ secrets.GHCR_READ_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+            export GHCR_OWNER="${{ github.repository_owner }}"
+            export IMAGE_TAG="${{ needs.build-and-push.outputs.tag }}"
+            export ROLLBACK_TAG="${{ github.event.inputs.rollback_tag || 'staging-latest' }}"
+            docker compose -f infra/compose/docker-compose.yml --profile migrate pull chovia-api-1 chovia-api-2 chovia-worker chovia-migrator chovia-web-marketing chovia-web-restaurant chovia-web-admin
+            docker compose -f infra/compose/docker-compose.yml --profile migrate run --rm chovia-migrator
+            docker compose -f infra/compose/docker-compose.yml up -d --remove-orphans
+            for i in $(seq 1 20); do
+              if curl -fsS http://127.0.0.1:8080/health/ready >/dev/null; then
+                echo "Staging health check passed."
+                exit 0
+              fi
+              sleep 3
+            done
+            echo "Health check failed; rolling back to $ROLLBACK_TAG"
+            export IMAGE_TAG="$ROLLBACK_TAG"
+            docker compose -f infra/compose/docker-compose.yml up -d --remove-orphans
+            exit 1

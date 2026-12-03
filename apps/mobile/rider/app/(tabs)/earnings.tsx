@@ -1,7 +1,7 @@
 import React from "react";
 import { RefreshControl, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { router } from "expo-router";
+import { router, type Href } from "expo-router";
 import { EmptyState, ErrorState, LoadingView } from "../../components/StateViews";
 import { useRiderDeliveryHistory } from "../../hooks/useRiderQueries";
 import { ApiClientError } from "../../services/api";
@@ -71,7 +71,8 @@ export default function RiderEarningsScreen() {
                 {data?.totalEarningsFormatted ?? formatNairaFromMinor(totalMinor)}
               </Text>
               <Text className="font-manrope text-[13px] text-white/85">
-                Across {totalCount} {totalCount === 1 ? "completed delivery" : "completed deliveries"}
+                Across {totalCount}{" "}
+                {totalCount === 1 ? "completed delivery" : "completed deliveries"}
               </Text>
             </View>
 
@@ -108,11 +109,18 @@ export default function RiderEarningsScreen() {
 
             <View className="gap-1.5 rounded-[16px] border border-chovia-border bg-chovia-card p-4">
               <Text className="font-manrope-semibold text-[13px] text-chovia-deep">
-                Payout Transfers
+                Earnings information
               </Text>
               <Text className="font-manrope text-[12px] leading-[18px] text-chovia-muted">
-                Automated bank settlement transfers are processed against your verified KYC bank
-                account on the scheduled payout cycle.
+                These totals show completed delivery earnings. Use your wallet to view pending and
+                available balances, add a verified bank account, and track withdrawals.
+              </Text>
+              <Text
+                accessibilityRole="link"
+                onPress={() => router.push("/profile/wallet" as Href)}
+                className="mt-2 font-manrope-semibold text-[13px] text-chovia-green"
+              >
+                Open rider wallet
               </Text>
             </View>
           </>

@@ -17,6 +17,7 @@ describe("Environment Schema Security & Strict Validation", () => {
     HOST: "0.0.0.0",
     PORT: 4000,
     FRONTEND_URL: "https://chovia.app",
+    RESTAURANT_PORTAL_URL: "https://restaurant.chovia.app",
     DATABASE_URL: "postgresql://prod_user:prod_pass@neon.db.server:5432/chovia_prod?sslmode=require",
     REDIS_URL: "rediss://default:prod_pass@upstash.io:6380/0",
     JWT_ACCESS_SECRET: "strong_production_jwt_access_secret_key_minimum_32_chars_12345",
@@ -108,6 +109,7 @@ describe("Environment Schema Security & Strict Validation", () => {
       ...baseProdConfig,
       NODE_ENV: "staging",
       FRONTEND_URL: "https://staging.chovia.app",
+      RESTAURANT_PORTAL_URL: "https://restaurant.staging.chovia.app",
       PAYSTACK_SECRET_KEY: FAKE_TEST_KEY,
     };
     const result = environmentSchema.safeParse(stagingConfig);

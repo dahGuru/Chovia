@@ -10,6 +10,7 @@ import {
   calculateDeliveryCommission,
   calculateRiderEarnings,
   BASE_DELIVERY_FEE_MINOR,
+  toMinorUnits,
 } from "../utils/money.js";
 import { calculateHaversineDistanceKm } from "../utils/geo.js";
 
@@ -22,6 +23,12 @@ describe("Monetary & Currency Utilities", () => {
     expect(formatCurrency(10000)).toBe("NGN 100.00");
     expect(formatCurrency(250050)).toBe("NGN 2500.50");
     expect(formatCurrency(0)).toBe("NGN 0.00");
+  });
+
+  it("converts stored decimal money to kobo without floating-point rounding", () => {
+    expect(toMinorUnits("8100.00")).toBe(810000n);
+    expect(toMinorUnits("0.01")).toBe(1n);
+    expect(() => toMinorUnits("1.005")).toThrow(/two fraction digits/);
   });
 
   it("keeps CUSTOMER_PLATFORM_FEE_ENABLED false in production default and returns 0 when disabled", () => {

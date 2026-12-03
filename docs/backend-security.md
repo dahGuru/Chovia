@@ -3,7 +3,7 @@
 > **Document:** Authentication, Authorization, Token Lifecycle, and Security Controls  
 > **Status:** Implemented MVP (Automated tests pass; requires staging verification)  
 > **Plugins Reference:** [backend/src/plugins/jwt.ts](file:///C:/Users/HP/Videos/WEB DEV 1.0/Food Delivery/Chovia/backend/src/plugins/jwt.ts), [backend/src/plugins/auth-guard.ts](file:///C:/Users/HP/Videos/WEB DEV 1.0/Food Delivery/Chovia/backend/src/plugins/auth-guard.ts)  
-> **Security Utils:** [backend/src/utils/password.ts](file:///C:/Users/HP/Videos/WEB DEV 1.0/Food Delivery/Chovia/backend/src/utils/password.ts), [backend/src/utils/crypto.ts](file:///C:/Users/HP/Videos/WEB DEV 1.0/Food Delivery/Chovia/backend/src/utils/crypto.ts)  
+> **Security Utils:** [backend/src/utils/password.ts](file:///C:/Users/HP/Videos/WEB DEV 1.0/Food Delivery/Chovia/backend/src/utils/password.ts), [backend/src/utils/crypto.ts](file:///C:/Users/HP/Videos/WEB DEV 1.0/Food Delivery/Chovia/backend/src/utils/crypto.ts)
 
 ---
 
@@ -45,7 +45,9 @@ Client                              Backend                             Database
 ```
 
 ### PostgreSQL Refresh Token Session Model
+
 In [database/prisma/schema.prisma](file:///C:/Users/HP/Videos/WEB DEV 1.0/Food Delivery/Chovia/database/prisma/schema.prisma):
+
 - `tokenHash`: SHA-256 hash of the plain refresh token (plain token is never stored).
 - `familyId`: UUID grouping all rotated tokens belonging to a single user session.
 - `isRevoked`: Boolean flag marking invalidated tokens.
@@ -58,6 +60,7 @@ In [database/prisma/schema.prisma](file:///C:/Users/HP/Videos/WEB DEV 1.0/Food D
 Authorization is enforced at the route boundary using Fastify preHandler hooks in [src/plugins/auth-guard.ts](file:///C:/Users/HP/Videos/WEB DEV 1.0/Food Delivery/Chovia/backend/src/plugins/auth-guard.ts):
 
 ### 3.1 Role-Based Access Control (`authorize`)
+
 Enforces that the authenticated user possesses one of the designated system roles (`CUSTOMER`, `RESTAURANT_STAFF`, `RIDER`, `ADMIN`) and that their account status is `ACTIVE`:
 
 ```ts
@@ -69,6 +72,7 @@ fastify.get(
 ```
 
 ### 3.2 Restaurant Staff Authorization (`requireRestaurantStaff`)
+
 Restricts management actions (menu items, operating hours, categories, orders) to verified active staff members of the target restaurant or system administrators:
 
 ```ts
@@ -78,6 +82,7 @@ fastify.post(
   async (request, reply) => { ... }
 );
 ```
+
 The hook queries the `RestaurantStaffMembership` table to ensure that `request.user.id` has an `ACTIVE` membership with `restaurantId`.
 
 ---
@@ -88,7 +93,7 @@ Third-party payment webhooks from Paystack are secured via HMAC-SHA512:
 
 1. The raw HTTP request payload is captured before JSON parsing.
 2. The `x-paystack-signature` HTTP header is extracted.
-3. An HMAC-SHA512 digest of the raw payload is computed using `PAYSTACK_WEBHOOK_SECRET`.
+3. An HMAC-SHA512 digest of the raw payload is computed using `PAYSTACK_SECRET_KEY`, as required by Paystack's webhook signature contract.
 4. The calculated digest is compared against the received header using `crypto.timingSafeEqual` to prevent timing attacks.
 5. Invalid signatures are rejected immediately with `401 Unauthorized`.
 
@@ -108,6 +113,7 @@ Third-party payment webhooks from Paystack are secured via HMAC-SHA512:
 Location: [backend/src/jobs/queues/index.ts](file:///C:/Users/HP/Videos/WEB DEV 1.0/Food Delivery/Chovia/backend/src/jobs/queues/index.ts)
 
 To prevent sensitive Personally Identifiable Information (PII) or secrets from persisting in plaintext within Redis key spaces or monitoring dashboards:
+
 - BullMQ `jobId` parameters are generated using `createOpaqueJobId(prefix, ...inputs)`.
 - **Length-Prefixed Canonical Encoding:** Each input is serialized as `${byteLength}:${value}` before hashing. This mathematically eliminates delimiter collision attacks (e.g. `["a:b", "c"]` colliding with `["a", "b:c"]`).
 - **Deterministic Deduplication:** Wall-clock timestamps (`Date.now()`) have been eliminated from job ID generation, allowing BullMQ to stably deduplicate identical idempotent jobs across server and worker restarts.
@@ -121,6 +127,7 @@ To prevent sensitive Personally Identifiable Information (PII) or secrets from p
 Location: [backend/src/integrations/cloudinary/cloudinary.service.ts](file:///C:/Users/HP/Videos/WEB DEV 1.0/Food Delivery/Chovia/backend/src/integrations/cloudinary/cloudinary.service.ts)
 
 To mitigate malicious file uploads, executable masquerading, Server-Side Request Forgery (SSRF), and unconstrained resource consumption:
+
 1. **Async DNS Resolution & SSRF Mitigation (`validateRemoteUrl`):** Enforces HTTPS and performs asynchronous DNS lookups (`dns.promises.lookup` with `{ all: true }`) resolving all IPv4 and IPv6 addresses. Blocks domains resolving to loopback (`127.0.0.0/8`, `::1`), private (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), link-local/cloud metadata (`169.254.0.0/16`, `fe80::/10`), carrier-grade NAT (`100.64.0.0/10`), unique local (`fc00::/7`), and documentation/test net ranges.
 2. **Exact Segment-Based Asset Ownership:** Enforces exact path segment matching for user avatars (`chovia/avatars/{userId}/...` or `chovia/avatars/{userId}_...`), preventing substring collision vulnerabilities (e.g. `user_1` claiming `user_100` assets).
 3. **Direct Signed Uploads:** The backend signs upload parameters using HMAC-SHA1 with folder restrictions, allowed formats, and byte size caps. Clients upload directly to Cloudinary using these credentials.
@@ -129,7 +136,7 @@ To mitigate malicious file uploads, executable masquerading, Server-Side Request
    - PNG: `89 50 4E 47 0D 0A 1A 0A`
    - WEBP: `52 49 46 46 ... 57 45 42 50`
    - PDF: `25 50 44 46`
-   Disallowed file formats (executables, shell scripts, html) are rejected with `400 Bad Request`.
+     Disallowed file formats (executables, shell scripts, html) are rejected with `400 Bad Request`.
 5. **Category Size Caps:** Strictly enforced upload policies: avatars (5MB), menu (5MB), restaurants (5MB), documents (10MB).
 
 ---
@@ -139,6 +146,7 @@ To mitigate malicious file uploads, executable masquerading, Server-Side Request
 Location: [backend/src/integrations/sentry/sentry.service.ts](file:///C:/Users/HP/Videos/WEB DEV 1.0/Food Delivery/Chovia/backend/src/integrations/sentry/sentry.service.ts)
 
 To maintain compliance with privacy regulations (GDPR, NDPR) and prevent security breaches through telemetry logs:
+
 - **String Sanitization (`sanitizeString`):** Masks Bearer tokens, JWT strings (`[REDACTED_JWT]`), connection credentials (`[REDACTED]`), Paystack keys (`sk_live_[REDACTED]`), and Resend keys (`re_[REDACTED]`).
 - **Object Scrubbing (`scrubData`):** Recursively inspects data dictionaries and replaces sensitive keys (passwords, tokens, cookies, CVVs, card numbers, account numbers, BVNs) with `[REDACTED]`.
 - **Bounded Recursion & Circular Reference Protection:** `scrubData` utilizes a `WeakSet<object>` visited tracker to detect circular references (`[CIRCULAR]`) and bounds nested structure traversal to a depth of 10 (`[MAX_DEPTH_EXCEEDED]`), preventing call stack exhaustion without mutating original `Error` objects.
@@ -170,6 +178,7 @@ pnpm --filter @chovia/backend bootstrap:admin
 ```
 
 Security controls enforced by the bootstrap CLI:
+
 - **Zero-Admin Precondition:** Aborts immediately before prompting and again inside the database transaction if any `User` with `role = ADMIN` already exists.
 - **Interactive Hidden Password Entry:** Requires an interactive TTY (`stdin.isTTY && stdout.isTTY`) and disables terminal echo via raw mode while reading and confirming the password.
 - **Conflict Refusal:** Rejects any email or phone already belonging to an existing user without modifying existing accounts.

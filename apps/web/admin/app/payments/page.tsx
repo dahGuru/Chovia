@@ -24,9 +24,16 @@ import {
 } from "@chovia/web-ui";
 import { AdminShell } from "../../components/AdminShell";
 import {
+  BonusesTab,
+  CouponsTab,
+  SettlementsTab,
+  WalletRefundsTab,
+} from "../../components/FinancialOperationsTabs";
+import {
   useAdminPayments,
   useAdminRefunds,
   useRequestRefund,
+  useReconcilePayment,
 } from "../../hooks/useAdminQueries";
 import type {
   AdminPaymentDto,
@@ -37,7 +44,9 @@ import type {
 
 export default function AdminPaymentsPage() {
   const toast = useToast();
-  const [sectionTab, setSectionTab] = useState<"PAYMENTS" | "REFUNDS">("PAYMENTS");
+  const [sectionTab, setSectionTab] = useState<
+    "PAYMENTS" | "REFUNDS" | "SETTLEMENTS" | "WALLET_REFUNDS" | "BONUSES" | "COUPONS"
+  >("PAYMENTS");
 
   // Payments state
   const [paymentStatus, setPaymentStatus] = useState<string>("ALL");
@@ -52,6 +61,8 @@ export default function AdminPaymentsPage() {
   const [refundTarget, setRefundTarget] = useState<AdminPaymentDto | null>(null);
   const [refundAmountNaira, setRefundAmountNaira] = useState("");
   const [refundReason, setRefundReason] = useState("");
+  const [reconcileTarget, setReconcileTarget] = useState<AdminPaymentDto | null>(null);
+  const [reconcileReason, setReconcileReason] = useState("");
 
   const paymentsQuery = useAdminPayments({
     ...(paymentStatus !== "ALL" ? { status: paymentStatus as PaymentStatus } : {}),
@@ -67,11 +78,34 @@ export default function AdminPaymentsPage() {
   });
 
   const requestRefund = useRequestRefund();
+  const reconcilePayment = useReconcilePayment();
 
   const openRefundModal = (payment: AdminPaymentDto) => {
     setRefundTarget(payment);
     setRefundAmountNaira((payment.remainingRefundableMinor / 100).toFixed(2).replace(/\.00$/, ""));
     setRefundReason("");
+  };
+
+  const handleReconcilePayment = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!reconcileTarget || reconcileReason.trim().length < 5) {
+      toast.error(
+        "Audit reason required",
+        "Enter at least five characters explaining the reconciliation.",
+      );
+      return;
+    }
+    try {
+      const result = await reconcilePayment.mutateAsync({
+        paymentId: reconcileTarget.id,
+        reason: reconcileReason.trim(),
+      });
+      toast.success("Payment checked", `Provider reconciliation returned ${result.status}.`);
+      setReconcileTarget(null);
+      setReconcileReason("");
+    } catch (error) {
+      toast.error("Reconciliation failed", normalizeApiError(error).message);
+    }
   };
 
   const handleSubmitRefund = async (e: React.FormEvent) => {
@@ -86,7 +120,7 @@ export default function AdminPaymentsPage() {
     if (amountMinor > refundTarget.remainingRefundableMinor) {
       toast.error(
         "Amount exceeds remaining balance",
-        `Maximum refundable amount is ${formatNairaFromMinor(refundTarget.remainingRefundableMinor)}.`
+        `Maximum refundable amount is ${formatNairaFromMinor(refundTarget.remainingRefundableMinor)}.`,
       );
       return;
     }
@@ -103,7 +137,7 @@ export default function AdminPaymentsPage() {
       });
       toast.success(
         "Refund submitted",
-        `Refund for #${refundTarget.orderNumber} sent to Paystack & logged.`
+        `Refund for #${refundTarget.orderNumber} sent to Paystack & logged.`,
       );
       setRefundTarget(null);
     } catch (err) {
@@ -119,6 +153,11 @@ export default function AdminPaymentsPage() {
         <div>
           <p className="font-bold text-[#0D2621]">#{row.orderNumber}</p>
           <p className="text-xs text-[#64786E] font-mono">{row.providerReference}</p>
+          {row.attempts.map((attempt) => (
+            <p key={attempt.reference} className="mt-1 text-[10px] text-[#64786E]">
+              Attempt {attempt.attemptNumber}: {attempt.reference} · {attempt.status}
+            </p>
+          ))}
         </div>
       ),
     },
@@ -144,7 +183,9 @@ export default function AdminPaymentsPage() {
       align: "right",
       render: (row) => (
         <div className="text-xs">
-          <p className="text-[#52665F]">Refunded: {formatNairaFromMinor(row.refundedAmountMinor)}</p>
+          <p className="text-[#52665F]">
+            Refunded: {formatNairaFromMinor(row.refundedAmountMinor)}
+          </p>
           <p className="font-semibold text-[#235347]">
             Remaining: {formatNairaFromMinor(row.remainingRefundableMinor)}
           </p>
@@ -165,14 +206,20 @@ export default function AdminPaymentsPage() {
       key: "actions",
       header: "Actions",
       align: "right",
-      render: (row) =>
-        row.status === "SUCCESS" && row.remainingRefundableMinor > 0 ? (
-          <Button size="sm" variant="outline" onClick={() => openRefundModal(row)}>
-            Refund
-          </Button>
-        ) : (
-          <span className="text-xs text-[#64786E]">—</span>
-        ),
+      render: (row) => (
+        <div className="flex flex-wrap justify-end gap-2">
+          {row.status === "SUCCESS" && row.remainingRefundableMinor > 0 && (
+            <Button size="sm" variant="outline" onClick={() => openRefundModal(row)}>
+              Refund
+            </Button>
+          )}
+          {row.attempts.some((attempt) => attempt.status !== "SUCCESS") && (
+            <Button size="sm" variant="ghost" onClick={() => setReconcileTarget(row)}>
+              Reconcile
+            </Button>
+          )}
+        </div>
+      ),
     },
   ];
 
@@ -211,7 +258,9 @@ export default function AdminPaymentsPage() {
     {
       key: "requestedAt",
       header: "Requested",
-      render: (row) => <span className="text-xs text-[#64786E]">{formatDateTime(row.requestedAt)}</span>,
+      render: (row) => (
+        <span className="text-xs text-[#64786E]">{formatDateTime(row.requestedAt)}</span>
+      ),
     },
   ];
 
@@ -227,13 +276,35 @@ export default function AdminPaymentsPage() {
         <Tabs
           items={[
             { id: "PAYMENTS", label: "Payments Ledger" },
-            { id: "REFUNDS", label: "Refunds History" },
+            { id: "REFUNDS", label: "Paystack Refunds" },
+            { id: "SETTLEMENTS", label: "Restaurant Settlements" },
+            { id: "WALLET_REFUNDS", label: "Wallet Refunds" },
+            { id: "BONUSES", label: "Bonuses" },
+            { id: "COUPONS", label: "Coupons" },
           ]}
           activeId={sectionTab}
-          onChange={(id) => setSectionTab(id as "PAYMENTS" | "REFUNDS")}
+          onChange={(id) =>
+            setSectionTab(
+              id as
+                | "PAYMENTS"
+                | "REFUNDS"
+                | "SETTLEMENTS"
+                | "WALLET_REFUNDS"
+                | "BONUSES"
+                | "COUPONS",
+            )
+          }
         />
 
-        {sectionTab === "PAYMENTS" ? (
+        {sectionTab === "SETTLEMENTS" ? (
+          <SettlementsTab />
+        ) : sectionTab === "WALLET_REFUNDS" ? (
+          <WalletRefundsTab />
+        ) : sectionTab === "BONUSES" ? (
+          <BonusesTab />
+        ) : sectionTab === "COUPONS" ? (
+          <CouponsTab />
+        ) : sectionTab === "PAYMENTS" ? (
           <div className="space-y-4">
             <Tabs
               items={[
@@ -354,7 +425,12 @@ export default function AdminPaymentsPage() {
             <Button variant="outline" onClick={() => setRefundTarget(null)}>
               Cancel
             </Button>
-            <Button type="submit" form="refund-form" variant="danger" loading={requestRefund.isPending}>
+            <Button
+              type="submit"
+              form="refund-form"
+              variant="danger"
+              loading={requestRefund.isPending}
+            >
               Issue Paystack Refund
             </Button>
           </>
@@ -387,6 +463,37 @@ export default function AdminPaymentsPage() {
               value={refundReason}
               onChange={(e) => setRefundReason(e.target.value)}
               placeholder="Explain why this refund is being issued..."
+            />
+          </FormField>
+        </form>
+      </Modal>
+      <Modal
+        open={Boolean(reconcileTarget)}
+        onClose={() => setReconcileTarget(null)}
+        title={
+          reconcileTarget
+            ? `Reconcile Payment #${reconcileTarget.orderNumber}`
+            : "Reconcile Payment"
+        }
+        description="This checks each immutable provider attempt and records your reason in the audit log."
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setReconcileTarget(null)}>
+              Cancel
+            </Button>
+            <Button type="submit" form="reconcile-form" loading={reconcilePayment.isPending}>
+              Check Paystack
+            </Button>
+          </>
+        }
+      >
+        <form id="reconcile-form" onSubmit={handleReconcilePayment} className="space-y-4">
+          <FormField label="Audit Reason" htmlFor="reconcile-reason" required>
+            <Textarea
+              id="reconcile-reason"
+              value={reconcileReason}
+              onChange={(event) => setReconcileReason(event.target.value)}
+              placeholder="Explain why this payment needs reconciliation..."
             />
           </FormField>
         </form>

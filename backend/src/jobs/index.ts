@@ -2,6 +2,7 @@ import type { Worker } from "bullmq";
 import { createEmailWorker } from "./workers/email.worker.js";
 import { createNotificationWorker } from "./workers/notification.worker.js";
 import { createDeliveryWorker } from "./workers/delivery.worker.js";
+import { createFinancialWorker } from "./workers/financial.worker.js";
 import { closeQueues } from "./queues/index.js";
 
 export * from "./constants/jobs.constants.js";
@@ -20,6 +21,9 @@ export function startWorkers(): Worker[] {
 
   const deliveryWorker = createDeliveryWorker();
   if (deliveryWorker) activeWorkers.push(deliveryWorker);
+
+  const financialWorker = createFinancialWorker();
+  if (financialWorker) activeWorkers.push(financialWorker);
 
   return activeWorkers;
 }
