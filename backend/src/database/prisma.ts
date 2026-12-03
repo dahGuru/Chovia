@@ -5,7 +5,7 @@ import { env } from "../config/env.js";
 
 const pool = new pg.Pool({
   connectionString: env.DATABASE_URL,
-  max: 10,
+  max: env.DATABASE_POOL_MAX,
   idleTimeoutMillis: 30000,
 });
 
