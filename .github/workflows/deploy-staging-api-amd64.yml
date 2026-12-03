@@ -100,8 +100,7 @@ jobs:
             PREVIOUS_IMAGE=""
             if docker container inspect "$CONTAINER" >/dev/null 2>&1; then
               PREVIOUS_IMAGE="$(docker inspect --format '{{.Config.Image}}' "$CONTAINER")"
-            fi
-            if [ -z "$PREVIOUS_IMAGE" ] && [ -f "$DEPLOY_RECORD" ]; then
+            elif [ -f "$DEPLOY_RECORD" ]; then
               PREVIOUS_TAG="$(tr -d '[:space:]' < "$DEPLOY_RECORD")"
               if [ -n "$PREVIOUS_TAG" ]; then
                 PREVIOUS_IMAGE="ghcr.io/${GHCR_OWNER}/chovia-backend:${PREVIOUS_TAG}"
@@ -117,12 +116,12 @@ jobs:
               --restart unless-stopped \
               --memory 600m --memory-swap 768m --cpus 0.75 \
               --env-file "$ENV_FILE" \
-              -p 127.0.0.1:4000:4000 \
+              -p 127.0.0.1:4001:4000 \
               "$IMAGE"
 
             READY=0
             for i in $(seq 1 30); do
-              if curl -fsS --max-time 3 http://127.0.0.1:4000/health/ready >/dev/null; then
+              if curl -fsS --max-time 3 http://127.0.0.1:4001/health/ready >/dev/null; then
                 READY=1
                 break
               fi
