@@ -1,0 +1,59 @@
+name: Validate OCI staging runner (no deployment)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  validate-runner:
+    name: Validate runner, Docker and GHCR read access
+    runs-on: [self-hosted, linux, x64, chovia-staging]
+    timeout-minutes: 5
+    steps:
+      - name: Verify runner identity and host capacity
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          echo "Runner: $RUNNER_NAME"
+          echo "Host: $(hostname)"
+          echo "User: $(id -un)"
+          echo "Architecture: $(uname -m)"
+          echo "Available memory:"
+          free -h
+          echo "Root filesystem:"
+          df -h /
+
+      - name: Verify non-interactive Docker access
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          sudo -n docker info --format 'Docker server: {{.ServerVersion}}; root: {{.DockerRootDir}}'
+          sudo -n docker version --format 'Docker client: {{.Client.Version}}; server: {{.Server.Version}}'
+
+      - name: Verify GHCR authentication and image manifest read access
+        shell: bash
+        env:
+          GHCR_USER: ${{ github.actor }}
+          GHCR_READ_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -Eeuo pipefail
+          DOCKER_CONFIG="$(mktemp -d)"
+          sudo chown root:root "$DOCKER_CONFIG"
+          sudo chmod 700 "$DOCKER_CONFIG"
+          cleanup() {
+            sudo env DOCKER_CONFIG="$DOCKER_CONFIG" docker logout ghcr.io >/dev/null 2>&1 || true
+            sudo rm -rf "$DOCKER_CONFIG"
+          }
+          trap cleanup EXIT
+
+          printf '%s' "$GHCR_READ_TOKEN" | sudo env DOCKER_CONFIG="$DOCKER_CONFIG" docker login ghcr.io -u "$GHCR_USER" --password-stdin
+          unset GHCR_READ_TOKEN
+
+          sudo env DOCKER_CONFIG="$DOCKER_CONFIG" docker manifest inspect ghcr.io/dahguru/chovia-backend:sha-cf5ac84d0fd0 >/dev/null
+          echo "Runtime image manifest is readable."
+
+          sudo env DOCKER_CONFIG="$DOCKER_CONFIG" docker manifest inspect ghcr.io/dahguru/chovia-backend-migrator:sha-cf5ac84d0fd0 >/dev/null
+          echo "Migrator image manifest is readable."
