@@ -17,6 +17,7 @@ import swaggerPlugin from "./plugins/swagger.js";
 import { AppError } from "./common/errors/api-error.js";
 import { checkDatabaseConnection } from "./database/prisma.js";
 import { redis, checkRedisConnection } from "./cache/redis.js";
+import { isWorkerHeartbeatFresh } from "./jobs/worker-health.js";
 import { sentryService } from "./integrations/sentry/sentry.service.js";
 
 // Modules
@@ -229,13 +230,14 @@ export async function buildApp() {
     "/health/ready",
     {
       schema: {
-        description: "Application Readiness Probe (verifies PostgreSQL and Redis)",
+        description: "Application Readiness Probe (verifies PostgreSQL, Redis, and background worker)",
         tags: ["Health"],
         response: {
           200: z.object({
             status: z.string(),
             database: z.string(),
             redis: z.string(),
+            worker: z.string(),
             environment: z.string(),
             timestamp: z.string(),
           }),
@@ -243,6 +245,7 @@ export async function buildApp() {
             status: z.string(),
             database: z.string(),
             redis: z.string(),
+            worker: z.string(),
             environment: z.string(),
             timestamp: z.string(),
           }),
@@ -252,12 +255,15 @@ export async function buildApp() {
     async (_request, reply) => {
       const dbConnected = await checkDatabaseConnection();
       const redisConnected = await checkRedisConnection();
-      const isReady = dbConnected && redisConnected;
+      const workerRequired = env.NODE_ENV === "staging" || env.NODE_ENV === "production";
+      const workerConnected = workerRequired ? await isWorkerHeartbeatFresh() : true;
+      const isReady = dbConnected && redisConnected && workerConnected;
 
       return reply.status(isReady ? 200 : 503).send({
         status: isReady ? "ready" : "unready",
         database: dbConnected ? "connected" : "disconnected",
         redis: redisConnected ? "connected" : "disconnected",
+        worker: workerConnected ? "healthy" : "unavailable",
         environment: env.NODE_ENV,
         timestamp: new Date().toISOString(),
       });
