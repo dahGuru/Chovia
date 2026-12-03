@@ -1,4 +1,4 @@
-# Multi-stage ARM64-compatible Dockerfile for @chovia/backend (API + Worker)
+# Multi-stage backend image built for the target deployment platform (OCI staging: linux/amd64)
 FROM node:24.22.3-alpine AS base
 WORKDIR /app
 RUN corepack enable && corepack prepare pnpm@12.6.0 --activate
