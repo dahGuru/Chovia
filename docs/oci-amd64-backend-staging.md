@@ -47,15 +47,15 @@ The workflow builds and pushes two immutable `linux/amd64` images: the runtime i
 
 ## Migration gate
 
-The workflow always runs `prisma migrate status` before replacing containers. If migrations are pending, the workflow stops unless the operator explicitly enables `run_migrations` and enters `APPLY_BACKWARD_COMPATIBLE_MIGRATIONS` in `migration_ack`.
+When `run_migrations` is false, the workflow runs `prisma migrate status` and stops if migrations are pending. When `run_migrations` is true, it requires the operator to enter `APPLY_BACKWARD_COMPATIBLE_MIGRATIONS` in `migration_ack` and runs `prisma migrate deploy`.
 
 The migrator uses the Prisma config, which selects `DIRECT_URL` ahead of `DATABASE_URL`. The runtime API and worker continue to use pooled `DATABASE_URL`. Migrations are a database change and are not reversed by container rollback. Review every pending SQL migration and confirm expand/contract compatibility with the currently deployed code before approving the migration gate. Do not use `migrate reset`, `db push`, or destructive restore commands against Neon.
 
 ## Deployment behavior and downtime
 
-The host cannot safely run the old API+worker pair and a candidate API+worker pair simultaneously. After image pulls and migration status checks succeed, the workflow removes the old pair and starts the new API then worker. This causes a short service interruption. It is deliberately not described as zero-downtime blue/green deployment.
+The host cannot safely run the old API+worker pair and a candidate API+worker pair simultaneously. After image pulls succeed, the workflow enters a maintenance window, sends SIGTERM to the old API and worker (45-second stop timeout), removes them, and runs the migration operation/status check before starting the new API then worker. This causes a service interruption; it also keeps migration tooling from competing with the running containers for scarce RAM. It is deliberately not described as zero-downtime blue/green deployment.
 
-The workflow validates API liveness, worker readiness, and API dependency readiness. On a failed promotion it attempts to recreate the previously running containers from their exact prior image references. If this is the first deployment and no previous containers exist, there is no application image to roll back to. A migration that has already succeeded remains applied; application rollback is safe only when that migration is backward compatible.
+The workflow validates API liveness, worker readiness, and API dependency readiness. On a failed promotion it attempts to recreate the previously running containers from their exact prior image references. If this is the first deployment and no previous containers exist, there is no application image to roll back to. A migration that has already succeeded remains applied; application rollback is safe only when that migration is backward compatible. The previous worker is given a graceful SIGTERM before removal so active BullMQ jobs can close cleanly.
 
 The successful image tag is recorded at `/opt/chovia/.deployed_backend_image_tag`. Keep immutable GHCR tags for rollback.
 
