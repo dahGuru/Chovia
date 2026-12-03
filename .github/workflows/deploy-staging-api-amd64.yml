@@ -175,7 +175,8 @@ jobs:
             # This 1 GB VM cannot safely run the old pair alongside migration tooling and new services.
             # Pulls are complete; now enter a short maintenance window and enable rollback.
             PROMOTED=1
-            sudo docker rm -f "$API_CONTAINER" "$WORKER_CONTAINER" >/dev/null 2>&1 || true
+            sudo docker stop --time 45 "$API_CONTAINER" "$WORKER_CONTAINER" >/dev/null 2>&1 || true
+            sudo docker rm "$API_CONTAINER" "$WORKER_CONTAINER" >/dev/null 2>&1 || true
 
             if [ "$RUN_MIGRATIONS" = "true" ]; then
               echo "Applying pending Prisma migrations using DIRECT_URL."
