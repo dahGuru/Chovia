@@ -62,15 +62,22 @@ function isLoopbackHostname(rawHostname: string): boolean {
   return false;
 }
 
-function isPrivateOrNonPublicHostname(rawHostname: string): boolean {
+function isDisallowedPublicPortalHostname(rawHostname: string): boolean {
   const host = stripIpv6Brackets(rawHostname);
   if (!host || isLoopbackHostname(host)) return true;
   if (host.endsWith(".local") || host.endsWith(".internal")) return true;
+
   const mappedV4 = ipv4FromMappedIpv6(host);
   if (mappedV4) return isPrivateOrNonPublicIpv4(mappedV4);
+
   const ipVersion = isIP(host);
   if (ipVersion === 4) return isPrivateOrNonPublicIpv4(host);
-  if (ipVersion === 6) return /^(fc|fd|fe8|fe9|fea|feb)/i.test(host);
+  if (ipVersion === 6) {
+    // Reject IPv6 ULA (fc00::/7) and link-local (fe80::/10)
+    return /^(fc|fd|fe8|fe9|fea|feb)/i.test(host);
+  }
+
+  // Require at least one dot for public DNS hostnames (rejects single-label Docker service names)
   return !host.includes(".");
 }
 
@@ -141,7 +148,7 @@ function validatePublicPortalUrl(
     });
   }
 
-  if (isPrivateOrNonPublicHostname(parsed.hostname)) {
+  if (isDisallowedPublicPortalHostname(parsed.hostname)) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
       path: [field],
@@ -185,12 +192,50 @@ function validateSelectedMapStackEnv(
     return;
   }
 
-  if (data.MAP_STACK === "OPENSTREETMAP" && !data.OSM_TILE_URL) {
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ["OSM_TILE_URL"],
-      message: `OSM_TILE_URL is required in ${envName} when MAP_STACK=OPENSTREETMAP.`,
-    });
+  if (data.MAP_STACK === "OPENSTREETMAP") {
+    if (!data.OSM_TILE_URL) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["OSM_TILE_URL"],
+        message: `OSM_TILE_URL is required in ${envName} when MAP_STACK=OPENSTREETMAP.`,
+      });
+    } else if (data.OSM_TILE_URL.includes("tile.openstreetmap.org")) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["OSM_TILE_URL"],
+        message: `Public tile.openstreetmap.org cannot be used in ${envName}. Configure a self-hosted or commercial OSM tile server.`,
+      });
+    }
+
+    if (!data.OSM_GEOCODING_URL) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["OSM_GEOCODING_URL"],
+        message: `OSM_GEOCODING_URL is required in ${envName} when MAP_STACK=OPENSTREETMAP.`,
+      });
+    } else if (data.OSM_GEOCODING_URL.includes("nominatim.openstreetmap.org")) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["OSM_GEOCODING_URL"],
+        message: `Public nominatim.openstreetmap.org cannot be used in ${envName}. Configure a self-hosted Nominatim/Pelias/Photon endpoint.`,
+      });
+    }
+
+    if (!data.OSM_ROUTING_URL) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["OSM_ROUTING_URL"],
+        message: `OSM_ROUTING_URL is required in ${envName} when MAP_STACK=OPENSTREETMAP.`,
+      });
+    }
+
+    if (data.OSM_PLACES_URL && data.OSM_PLACES_URL.includes("overpass-api.de")) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["OSM_PLACES_URL"],
+        message: `Public overpass-api.de cannot be used in ${envName}. Configure a self-hosted Overpass or OSM Places endpoint.`,
+      });
+    }
   }
 }
 
@@ -217,15 +262,14 @@ export const environmentSchema = z
       .default("postgresql://postgres:postgres@localhost:5432/chovia?schema=public"),
     DIRECT_URL: z.string().optional(),
     DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(20).default(10),
-    REDIS_URL: z.string().min(1).default("redis://localhost:6379"),
-    REDIS_DEPLOYMENT_TOPOLOGY: z
-      .enum(["external_tls", "internal_private_network"])
-      .default("external_tls"),
-
     WORKER_EMAIL_CONCURRENCY: z.coerce.number().int().min(1).max(20).default(5),
     WORKER_NOTIFICATION_CONCURRENCY: z.coerce.number().int().min(1).max(20).default(5),
     WORKER_DELIVERY_CONCURRENCY: z.coerce.number().int().min(1).max(20).default(3),
     WORKER_FINANCIAL_CONCURRENCY: z.coerce.number().int().min(1).max(20).default(1),
+    REDIS_URL: z.string().min(1).default("redis://localhost:6379"),
+    REDIS_DEPLOYMENT_TOPOLOGY: z
+      .enum(["external_tls", "internal_private_network"])
+      .default("external_tls"),
 
     // JWT Security
     JWT_ACCESS_SECRET: z.string().min(32, "JWT_ACCESS_SECRET must be at least 32 characters"),
@@ -356,10 +400,118 @@ export const environmentSchema = z
       if (data.MARKETING_URL) {
         validatePublicPortalUrl(data.MARKETING_URL, "MARKETING_URL", "production", ctx);
       }
-      validateSelectedMapStackEnv(data, "production", ctx);
-    }
 
-    if (isStaging) {
+      if (!data.EXPO_ACCESS_TOKEN) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["EXPO_ACCESS_TOKEN"],
+          message: "EXPO_ACCESS_TOKEN is required in production.",
+        });
+      }
+
+      if (
+        data.JWT_ACCESS_SECRET === DEFAULT_DEV_JWT_ACCESS ||
+        data.JWT_ACCESS_SECRET.includes("dev")
+      ) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["JWT_ACCESS_SECRET"],
+          message: "Insecure or default JWT_ACCESS_SECRET cannot be used in production.",
+        });
+      }
+
+      if (
+        data.JWT_REFRESH_SECRET === DEFAULT_DEV_JWT_REFRESH ||
+        data.JWT_REFRESH_SECRET.includes("dev")
+      ) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["JWT_REFRESH_SECRET"],
+          message: "Insecure or default JWT_REFRESH_SECRET cannot be used in production.",
+        });
+      }
+
+      if (data.JWT_ACCESS_SECRET === data.JWT_REFRESH_SECRET) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["JWT_REFRESH_SECRET"],
+          message: "JWT_ACCESS_SECRET and JWT_REFRESH_SECRET must be distinct keys.",
+        });
+      }
+
+      if (data.OTP_HMAC_SECRET === DEFAULT_DEV_OTP_HMAC || data.OTP_HMAC_SECRET.includes("dev")) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["OTP_HMAC_SECRET"],
+          message: "Insecure or default OTP_HMAC_SECRET cannot be used in production.",
+        });
+      }
+
+      if (!data.KYC_ENCRYPTION_KEY) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["KYC_ENCRYPTION_KEY"],
+          message: "KYC_ENCRYPTION_KEY is required in production.",
+        });
+      } else if (data.KYC_ENCRYPTION_KEY.toLowerCase() === DEFAULT_DEV_KYC_ENCRYPTION_KEY) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["KYC_ENCRYPTION_KEY"],
+          message: "Default development KYC_ENCRYPTION_KEY cannot be used in production.",
+        });
+      }
+
+      if (data.CORS_ORIGIN === "*" || data.CORS_ORIGIN.includes("*")) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["CORS_ORIGIN"],
+          message: "Wildcard CORS origin is forbidden in production with credentials.",
+        });
+      }
+
+      // Paystack Live Key validation: Production must use a live key and reject any test or mock key
+      if (!data.PAYSTACK_SECRET_KEY) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["PAYSTACK_SECRET_KEY"],
+          message: "PAYSTACK_SECRET_KEY is required in production.",
+        });
+      } else if (!/^sk_live_[a-zA-Z0-9]+$/.test(data.PAYSTACK_SECRET_KEY)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["PAYSTACK_SECRET_KEY"],
+          message:
+            "Production requires a valid Paystack live secret key (sk_live_...). Test or mock keys are rejected.",
+        });
+      }
+
+      if (!data.CLOUDINARY_CLOUD_NAME || !data.CLOUDINARY_API_KEY || !data.CLOUDINARY_API_SECRET) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["CLOUDINARY_CLOUD_NAME"],
+          message:
+            "Cloudinary credentials (CLOUD_NAME, API_KEY, API_SECRET) are required in production.",
+        });
+      }
+
+      if (!data.RESEND_API_KEY || !data.RESEND_API_KEY.startsWith("re_")) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["RESEND_API_KEY"],
+          message: "A valid RESEND_API_KEY starting with 're_' is required in production.",
+        });
+      }
+
+      validateSelectedMapStackEnv(data, "production", ctx);
+
+      if (!data.SENTRY_DSN || !data.SENTRY_DSN.startsWith("http")) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["SENTRY_DSN"],
+          message: "A valid SENTRY_DSN URL is mandatory in production.",
+        });
+      }
+    } else if (isStaging) {
       if (data.MOCK_INTEGRATIONS) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
@@ -400,27 +552,126 @@ export const environmentSchema = z
       if (data.MARKETING_URL) {
         validatePublicPortalUrl(data.MARKETING_URL, "MARKETING_URL", "staging", ctx);
       }
+
+      if (!data.EXPO_ACCESS_TOKEN) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["EXPO_ACCESS_TOKEN"],
+          message: "EXPO_ACCESS_TOKEN is required in staging.",
+        });
+      }
+
+      if (
+        data.JWT_ACCESS_SECRET === DEFAULT_DEV_JWT_ACCESS ||
+        data.JWT_ACCESS_SECRET.includes("dev")
+      ) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["JWT_ACCESS_SECRET"],
+          message: "Insecure or default JWT_ACCESS_SECRET cannot be used in staging.",
+        });
+      }
+
+      if (
+        data.JWT_REFRESH_SECRET === DEFAULT_DEV_JWT_REFRESH ||
+        data.JWT_REFRESH_SECRET.includes("dev")
+      ) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["JWT_REFRESH_SECRET"],
+          message: "Insecure or default JWT_REFRESH_SECRET cannot be used in staging.",
+        });
+      }
+
+      if (data.JWT_ACCESS_SECRET === data.JWT_REFRESH_SECRET) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["JWT_REFRESH_SECRET"],
+          message: "JWT_ACCESS_SECRET and JWT_REFRESH_SECRET must be distinct keys in staging.",
+        });
+      }
+
+      if (!data.PAYSTACK_SECRET_KEY) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["PAYSTACK_SECRET_KEY"],
+          message: "PAYSTACK_SECRET_KEY is required in staging.",
+        });
+      }
+
+      if (!data.CLOUDINARY_CLOUD_NAME || !data.CLOUDINARY_API_KEY || !data.CLOUDINARY_API_SECRET) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["CLOUDINARY_CLOUD_NAME"],
+          message:
+            "Cloudinary credentials (CLOUD_NAME, API_KEY, API_SECRET) are required in staging.",
+        });
+      }
+
+      if (!data.RESEND_API_KEY || !data.RESEND_API_KEY.startsWith("re_")) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["RESEND_API_KEY"],
+          message: "A valid RESEND_API_KEY starting with 're_' is required in staging.",
+        });
+      }
+
       validateSelectedMapStackEnv(data, "staging", ctx);
+
+      if (!data.SENTRY_DSN || !data.SENTRY_DSN.startsWith("http")) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["SENTRY_DSN"],
+          message: "A valid SENTRY_DSN URL is mandatory in staging.",
+        });
+      }
+
+      if (!data.KYC_ENCRYPTION_KEY) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["KYC_ENCRYPTION_KEY"],
+          message: "KYC_ENCRYPTION_KEY is required in staging.",
+        });
+      } else if (data.KYC_ENCRYPTION_KEY.toLowerCase() === DEFAULT_DEV_KYC_ENCRYPTION_KEY) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["KYC_ENCRYPTION_KEY"],
+          message: "Default development KYC_ENCRYPTION_KEY cannot be used in staging.",
+        });
+      }
+    } else {
+      // In development or test, if secrets are not explicitly provided, supply safe development defaults
+      if (!data.JWT_ACCESS_SECRET) {
+        data.JWT_ACCESS_SECRET = DEFAULT_DEV_JWT_ACCESS;
+      }
+      if (!data.JWT_REFRESH_SECRET) {
+        data.JWT_REFRESH_SECRET = DEFAULT_DEV_JWT_REFRESH;
+      }
+      if (!data.OTP_HMAC_SECRET) {
+        data.OTP_HMAC_SECRET = DEFAULT_DEV_OTP_HMAC;
+      }
+      if (!data.KYC_ENCRYPTION_KEY) {
+        data.KYC_ENCRYPTION_KEY = DEFAULT_DEV_KYC_ENCRYPTION_KEY;
+      }
     }
   });
 
-function setDevelopmentSecrets(): void {
-  if (process.env.NODE_ENV !== "production" && process.env.NODE_ENV !== "staging") {
-    if (!process.env.JWT_ACCESS_SECRET) {
-      process.env.JWT_ACCESS_SECRET = DEFAULT_DEV_JWT_ACCESS;
-    }
-    if (!process.env.JWT_REFRESH_SECRET) {
-      process.env.JWT_REFRESH_SECRET = DEFAULT_DEV_JWT_REFRESH;
-    }
-    if (!process.env.OTP_HMAC_SECRET) {
-      process.env.OTP_HMAC_SECRET = DEFAULT_DEV_OTP_HMAC;
-    }
-    if (!process.env.KYC_ENCRYPTION_KEY) {
-      process.env.KYC_ENCRYPTION_KEY = DEFAULT_DEV_KYC_ENCRYPTION_KEY;
-    }
+export type Environment = z.infer<typeof environmentSchema>;
+
+// Provide dev fallbacks in process.env before parsing if dev/test
+if (process.env["NODE_ENV"] !== "production" && process.env["NODE_ENV"] !== "staging") {
+  if (!process.env["JWT_ACCESS_SECRET"]) {
+    process.env["JWT_ACCESS_SECRET"] = DEFAULT_DEV_JWT_ACCESS;
+  }
+  if (!process.env["JWT_REFRESH_SECRET"]) {
+    process.env["JWT_REFRESH_SECRET"] = DEFAULT_DEV_JWT_REFRESH;
+  }
+  if (!process.env["OTP_HMAC_SECRET"]) {
+    process.env["OTP_HMAC_SECRET"] = DEFAULT_DEV_OTP_HMAC;
+  }
+  if (!process.env["KYC_ENCRYPTION_KEY"]) {
+    process.env["KYC_ENCRYPTION_KEY"] = DEFAULT_DEV_KYC_ENCRYPTION_KEY;
   }
 }
-
-setDevelopmentSecrets();
 
 export const env = environmentSchema.parse(process.env);
