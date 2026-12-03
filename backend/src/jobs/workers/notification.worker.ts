@@ -16,7 +16,7 @@ export function createNotificationWorker(): Worker | null {
 
   const worker = new Worker(QUEUE_NAMES.NOTIFICATIONS, processNotificationJob, {
     connection: getWorkerConnection(),
-    concurrency: 5,
+    concurrency: env.WORKER_NOTIFICATION_CONCURRENCY,
   });
 
   worker.on("failed", (job, error) => {
