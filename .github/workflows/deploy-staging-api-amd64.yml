@@ -12,6 +12,10 @@ on:
         required: true
         default: false
         type: boolean
+      migration_ack:
+        description: "If migrating, type APPLY_BACKWARD_COMPATIBLE_MIGRATIONS"
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -31,6 +35,7 @@ jobs:
       packages: write
     outputs:
       tag: ${{ steps.meta.outputs.tag }}
+      owner: ${{ steps.meta.outputs.owner }}
     steps:
       - name: Check out source
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -40,7 +45,9 @@ jobs:
       - name: Resolve immutable image tag
         id: meta
         shell: bash
-        run: echo "tag=sha-${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "tag=sha-${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+          echo "owner=$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
@@ -60,7 +67,7 @@ jobs:
           target: runtime
           platforms: linux/amd64
           push: true
-          tags: ghcr.io/${{ github.repository_owner }}/chovia-backend:${{ steps.meta.outputs.tag }}
+          tags: ghcr.io/${{ steps.meta.outputs.owner }}/chovia-backend:${{ steps.meta.outputs.tag }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -72,7 +79,7 @@ jobs:
           target: migrator
           platforms: linux/amd64
           push: true
-          tags: ghcr.io/${{ github.repository_owner }}/chovia-backend-migrator:${{ steps.meta.outputs.tag }}
+          tags: ghcr.io/${{ steps.meta.outputs.owner }}/chovia-backend-migrator:${{ steps.meta.outputs.tag }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -88,16 +95,17 @@ jobs:
         uses: appleboy/ssh-action@7eaf76671a0d7eec5d98ee897acda4f968735a17 # v1.2.0
         env:
           IMAGE_TAG: ${{ needs.build.outputs.tag }}
-          GHCR_OWNER: ${{ github.repository_owner }}
+          GHCR_OWNER: ${{ needs.build.outputs.owner }}
           GHCR_USER: ${{ github.actor }}
           GHCR_READ_TOKEN: ${{ secrets.GHCR_READ_TOKEN }}
           RUN_MIGRATIONS: ${{ inputs.run_migrations }}
+          MIGRATION_ACK: ${{ inputs.migration_ack }}
         with:
           host: ${{ secrets.OCI_STAGING_HOST }}
           username: ${{ secrets.OCI_STAGING_USER }}
           key: ${{ secrets.OCI_STAGING_SSH_KEY }}
           fingerprint: ${{ secrets.OCI_STAGING_SSH_FINGERPRINT }}
-          envs: IMAGE_TAG,GHCR_OWNER,GHCR_USER,GHCR_READ_TOKEN,RUN_MIGRATIONS
+          envs: IMAGE_TAG,GHCR_OWNER,GHCR_USER,GHCR_READ_TOKEN,RUN_MIGRATIONS,MIGRATION_ACK
           script: |
             set -Eeuo pipefail
             ENV_FILE="/opt/chovia/.env.staging"
@@ -111,6 +119,11 @@ jobs:
             API_WAS_RUNNING=0
             WORKER_WAS_RUNNING=0
             PROMOTED=0
+
+            if [ "$RUN_MIGRATIONS" = "true" ] && [ "$MIGRATION_ACK" != "APPLY_BACKWARD_COMPATIBLE_MIGRATIONS" ]; then
+              echo "ERROR: migration approval text missing; no deployment changes made." >&2
+              exit 1
+            fi
 
             if [ ! -f "$ENV_FILE" ] || [ "$(stat -c '%a' "$ENV_FILE")" != "600" ]; then
               echo "ERROR: staging env file missing or permissions are not 600." >&2
