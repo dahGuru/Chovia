@@ -1,40 +1,29 @@
+import { randomUUID } from "node:crypto";
 import { redis } from "../cache/redis.js";
+import { env } from "../config/env.js";
 
-const HEARTBEAT_KEY = "chovia:worker:heartbeat";
-const HEARTBEAT_TTL_MS = 60_000;
-const HEARTBEAT_INTERVAL_MS = 15_000;
+const HEARTBEAT_TTL_MS = 30_000;
+const HEARTBEAT_KEY = `chovia:${env.NODE_ENV}:worker:heartbeat`;
+const instanceId = randomUUID();
 
-let heartbeatTimer: NodeJS.Timeout | undefined;
-
-export async function startWorkerHeartbeat(): Promise<void> {
-  await redis.set(HEARTBEAT_KEY, String(Date.now()), "PX", HEARTBEAT_TTL_MS);
-  heartbeatTimer = setInterval(() => {
-    void redis
-      .set(HEARTBEAT_KEY, String(Date.now()), "PX", HEARTBEAT_TTL_MS)
-      .catch((error: unknown) => {
-        console.error("[CHOVIA WORKER] Heartbeat update failed.", error);
-      });
-  }, HEARTBEAT_INTERVAL_MS);
-  heartbeatTimer.unref();
-}
-
-export async function stopWorkerHeartbeat(): Promise<void> {
-  if (heartbeatTimer) clearInterval(heartbeatTimer);
-  heartbeatTimer = undefined;
-  try {
-    await redis.del(HEARTBEAT_KEY);
-  } catch (error) {
-    console.error("[CHOVIA WORKER] Could not clear worker heartbeat.", error);
-  }
+export async function publishWorkerHeartbeat(): Promise<void> {
+  await redis.set(HEARTBEAT_KEY, instanceId, "PX", HEARTBEAT_TTL_MS);
 }
 
 export async function isWorkerHeartbeatFresh(): Promise<boolean> {
   try {
-    const value = await redis.get(HEARTBEAT_KEY);
-    if (!value) return false;
-    const timestamp = Number(value);
-    return Number.isFinite(timestamp) && Date.now() - timestamp <= HEARTBEAT_TTL_MS;
+    const ttl = await redis.pttl(HEARTBEAT_KEY);
+    return ttl > 0;
   } catch {
     return false;
   }
+}
+
+export async function clearWorkerHeartbeat(): Promise<void> {
+  await redis.eval(
+    "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end",
+    1,
+    HEARTBEAT_KEY,
+    instanceId,
+  );
 }
