@@ -1,6 +1,9 @@
 name: Deploy CHOVIA API + Worker (OCI AMD64 Staging)
 
 on:
+  push:
+    branches:
+      - deploy/staging-amd64-backend
   workflow_dispatch:
     inputs:
       confirm:
@@ -27,7 +30,7 @@ concurrency:
 jobs:
   build:
     name: Build and publish AMD64 backend and migrator images
-    if: ${{ inputs.confirm == 'deploy' }}
+    if: ${{ github.event_name == 'push' || inputs.confirm == 'deploy' }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
     permissions:
@@ -86,7 +89,7 @@ jobs:
   deploy:
     name: Deploy API and BullMQ worker to OCI staging
     needs: build
-    if: ${{ needs.build.result == 'success' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.confirm == 'deploy' && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     environment: staging
     timeout-minutes: 25
