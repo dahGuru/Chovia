@@ -13,7 +13,7 @@ Both services use the same immutable AMD64 image:
 - `chovia-api`: `node dist/server.js`, published only on host loopback `127.0.0.1:4000`.
 - `chovia-worker`: `node dist/worker.js`, with a private worker readiness listener on container loopback port `4001`.
 
-The worker health listener is intentionally not published to the host. API readiness checks PostgreSQL, Redis, and the Redis worker heartbeat. Worker readiness checks that all four BullMQ workers are running and that the worker heartbeat can be refreshed.
+The worker health listener is intentionally not published to the host. The API container uses the image's Docker health check against port `4000`; the worker container overrides the inherited check with `wget` against `http://127.0.0.1:4001/health/ready` (15-second interval, 5-second timeout, 20-second start period, 3 retries). API readiness checks PostgreSQL, Redis, and the Redis worker heartbeat. Worker readiness checks that all four BullMQ workers are running and that the worker heartbeat can be refreshed. The same worker-specific Docker health check is applied when recreating the previous worker during rollback.
 
 ## Resource controls
 
