@@ -27,10 +27,13 @@ const healthServer = createServer((request, response) => {
     response.writeHead(404).end();
     return;
   }
-  response.writeHead(workerReady ? 200 : 503, { "content-type": "application/json" });
+  const allWorkersRunning = workers.length === 4 && workers.every((worker) => worker.isRunning());
+  const ready = workerReady && allWorkersRunning;
+  response.writeHead(ready ? 200 : 503, { "content-type": "application/json" });
   response.end(JSON.stringify({
-    status: workerReady ? "ready" : "unready",
+    status: ready ? "ready" : "unready",
     workers: workers.length,
+    running: allWorkersRunning,
     uptime: process.uptime(),
   }));
 });
