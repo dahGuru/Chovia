@@ -315,7 +315,7 @@ export default function RiderWalletScreen() {
           ) : (
             <FlatList
               data={banks.data ?? []}
-              keyExtractor={(item) => item.code}
+              keyExtractor={(item, index) => `${item.code}-${index}`}
               renderItem={({ item }) => (
                 <Pressable
                   accessibilityRole="button"

@@ -424,6 +424,8 @@ model CustomerProfile {
   orders    Order[]
   cart      Cart?
   favorites Favorite[]
+  restaurantReviews RestaurantReview[]
+  riderReviews      RiderReview[]
 
   @@map("customer_profiles")
 }
@@ -451,6 +453,9 @@ model RiderProfile {
   vehicleType        String?
   vehiclePlateNumber String?
 
+  averageRating Decimal? @db.Decimal(3, 2)
+  ratingCount   Int      @default(0)
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -459,6 +464,7 @@ model RiderProfile {
   kycApplication   RiderKycApplication?
   deliveries       Delivery[]
   assignmentEvents DeliveryAssignmentEvent[]
+  reviews          RiderReview[]
 
   @@index([status])
   @@index([status, isOnline, isAvailable])
@@ -571,6 +577,9 @@ model Restaurant {
   suspendedAt DateTime?
   suspendedBy String?   @db.Uuid
 
+  averageRating Decimal? @db.Decimal(3, 2)
+  ratingCount   Int      @default(0)
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -588,6 +597,7 @@ model Restaurant {
   orders Order[]
   commissionConfigs CommissionConfig[]
   settlements RestaurantSettlement[]
+  reviews     RestaurantReview[]
 
   @@index([status])
   @@index([availability])
@@ -958,6 +968,8 @@ model Order {
   bonusTransactions BonusTransaction[]
   couponRedemption  CouponRedemption?
   couponRestorations CouponRestoration[]
+  restaurantReview   RestaurantReview?
+  riderReview        RiderReview?
 
   @@index([customerId, createdAt])
   @@index([restaurantId, status, createdAt])
@@ -1458,6 +1470,7 @@ model Delivery {
   rider RiderProfile? @relation(fields: [riderId], references: [id])
 
   assignmentEvents DeliveryAssignmentEvent[]
+  review           RiderReview?
 
   @@index([status])
   @@index([riderId, status])

@@ -1,0 +1,41 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "services": {
+    "admin": {
+      "root": "apps/web/admin",
+      "framework": "nextjs"
+    },
+    "marketing": {
+      "root": "apps/web/marketing",
+      "framework": "nextjs"
+    },
+    "restaurant": {
+      "root": "apps/web/restaurant",
+      "framework": "nextjs"
+    },
+    "backend": {
+      "root": "backend",
+      "framework": "fastify"
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/admin/(.*)",
+      "destination": {
+        "service": "admin"
+      }
+    },
+    {
+      "source": "/api/(.*)",
+      "destination": {
+        "service": "backend"
+      }
+    },
+    {
+      "source": "/(.*)",
+      "destination": {
+        "service": "marketing"
+      }
+    }
+  ]
+}
