@@ -1,0 +1,144 @@
+name: Deploy Staging API (OCI AMD64)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "Type deploy to build and deploy the API-only staging container"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-staging-api-amd64
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build and publish backend API image (AMD64)
+    if: ${{ inputs.confirm == 'deploy' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Resolve immutable image tag
+        id: meta
+        shell: bash
+        run: echo "tag=sha-${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push backend runtime image for AMD64
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: infra/docker/backend.Dockerfile
+          target: runtime
+          platforms: linux/amd64
+          push: true
+          tags: ghcr.io/${{ github.repository_owner }}/chovia-backend:${{ steps.meta.outputs.tag }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    name: Deploy API-only container to OCI staging
+    needs: build
+    if: ${{ needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 15
+    steps:
+      - name: Deploy with readiness check and immutable rollback
+        uses: appleboy/ssh-action@7eaf76671a0d7eec5d98ee897acda4f968735a17 # v1.2.0
+        env:
+          IMAGE_TAG: ${{ needs.build.outputs.tag }}
+          GHCR_OWNER: ${{ github.repository_owner }}
+          GHCR_USER: ${{ github.actor }}
+          GHCR_READ_TOKEN: ${{ secrets.GHCR_READ_TOKEN }}
+          ROLLBACK_TAG: ""
+        with:
+          host: ${{ secrets.OCI_STAGING_HOST }}
+          username: ${{ secrets.OCI_STAGING_USER }}
+          key: ${{ secrets.OCI_STAGING_SSH_KEY }}
+          fingerprint: ${{ secrets.OCI_STAGING_SSH_FINGERPRINT }}
+          envs: IMAGE_TAG,GHCR_OWNER,GHCR_USER,GHCR_READ_TOKEN,ROLLBACK_TAG
+          script: |
+            set -euo pipefail
+            ENV_FILE="/opt/chovia/.env.staging"
+            DEPLOY_RECORD="/opt/chovia/.deployed_api_image_tag"
+            CONTAINER="chovia-api"
+            IMAGE="ghcr.io/${GHCR_OWNER}/chovia-backend:${IMAGE_TAG}"
+
+            if [ ! -f "$ENV_FILE" ]; then
+              echo "ERROR: Missing staging environment file." >&2
+              exit 1
+            fi
+            if [ "$(stat -c '%a' "$ENV_FILE")" != "600" ]; then
+              echo "ERROR: Staging environment file must have mode 600." >&2
+              exit 1
+            fi
+
+            PREVIOUS_IMAGE=""
+            if docker container inspect "$CONTAINER" >/dev/null 2>&1; then
+              PREVIOUS_IMAGE="$(docker inspect --format '{{.Config.Image}}' "$CONTAINER")"
+            fi
+            if [ -z "$PREVIOUS_IMAGE" ] && [ -f "$DEPLOY_RECORD" ]; then
+              PREVIOUS_TAG="$(tr -d '[:space:]' < "$DEPLOY_RECORD")"
+              if [ -n "$PREVIOUS_TAG" ]; then
+                PREVIOUS_IMAGE="ghcr.io/${GHCR_OWNER}/chovia-backend:${PREVIOUS_TAG}"
+              fi
+            fi
+
+            printf '%s' "$GHCR_READ_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+            unset GHCR_READ_TOKEN
+            docker pull "$IMAGE"
+
+            docker rm -f chovia-api-candidate >/dev/null 2>&1 || true
+            docker run -d --name chovia-api-candidate \
+              --restart unless-stopped \
+              --memory 600m --memory-swap 768m --cpus 0.75 \
+              --env-file "$ENV_FILE" \
+              -p 127.0.0.1:4000:4000 \
+              "$IMAGE"
+
+            READY=0
+            for i in $(seq 1 30); do
+              if curl -fsS --max-time 3 http://127.0.0.1:4000/health/ready >/dev/null; then
+                READY=1
+                break
+              fi
+              sleep 3
+            done
+
+            if [ "$READY" -ne 1 ]; then
+              echo "ERROR: Candidate API failed readiness check; preserving previous deployment." >&2
+              docker logs --tail 80 chovia-api-candidate || true
+              docker rm -f chovia-api-candidate >/dev/null 2>&1 || true
+              exit 1
+            fi
+
+            docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
+            docker rename chovia-api-candidate "$CONTAINER"
+            docker update --restart unless-stopped "$CONTAINER" >/dev/null
+            printf '%s\n' "$IMAGE_TAG" > "$DEPLOY_RECORD"
+            chmod 600 "$DEPLOY_RECORD"
+            echo "API-only staging deployment healthy: $IMAGE_TAG"
