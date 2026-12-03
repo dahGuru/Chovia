@@ -31,6 +31,9 @@ COPY turbo.json prisma7.config.ts ./
 COPY database ./database
 COPY packages ./packages
 COPY backend ./backend
+# The migrator runs pnpm as the unprivileged node user. Give it ownership of
+# the copied workspace and node_modules so pnpm can safely reconcile its store.
+RUN chown -R node:node /app
 USER node
 CMD ["pnpm", "exec", "prisma", "migrate", "deploy", "--schema", "database/prisma/schema.prisma"]
 
