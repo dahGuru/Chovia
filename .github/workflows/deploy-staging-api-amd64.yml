@@ -162,6 +162,8 @@ jobs:
                     -e DATABASE_POOL_MAX=3 -e WORKER_EMAIL_CONCURRENCY=1 \
                     -e WORKER_NOTIFICATION_CONCURRENCY=1 -e WORKER_DELIVERY_CONCURRENCY=1 \
                     -e WORKER_FINANCIAL_CONCURRENCY=1 -e NODE_OPTIONS=--max-old-space-size=112 \
+                    --health-cmd "wget -qO- http://127.0.0.1:4001/health/ready >/dev/null || exit 1" \
+                    --health-interval 15s --health-timeout 5s --health-start-period 20s --health-retries 3 \
                     --log-opt max-size=10m --log-opt max-file=3 "$WORKER_PREVIOUS" \
                     node dist/worker.js >/dev/null || true
                 fi
@@ -220,6 +222,8 @@ jobs:
               -e DATABASE_POOL_MAX=3 -e WORKER_EMAIL_CONCURRENCY=1 \
               -e WORKER_NOTIFICATION_CONCURRENCY=1 -e WORKER_DELIVERY_CONCURRENCY=1 \
               -e WORKER_FINANCIAL_CONCURRENCY=1 -e NODE_OPTIONS=--max-old-space-size=112 \
+              --health-cmd "wget -qO- http://127.0.0.1:4001/health/ready >/dev/null || exit 1" \
+              --health-interval 15s --health-timeout 5s --health-start-period 20s --health-retries 3 \
               --log-opt max-size=10m --log-opt max-file=3 "$IMAGE" \
               node dist/worker.js >/dev/null
 
