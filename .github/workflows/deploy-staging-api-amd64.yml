@@ -254,23 +254,25 @@ jobs:
           sudo env DOCKER_CONFIG="$DOCKER_CONFIG" docker pull "$MIGRATOR_IMAGE"
           cleanup_docker_auth
 
+          # Run the database preflight BEFORE stopping or removing either application container.
+          # With RUN_MIGRATIONS=false this is read-only and must pass before promotion begins.
+          if [ "$RUN_MIGRATIONS" = "true" ]; then
+            echo "Applying explicitly approved backward-compatible Prisma migrations using DIRECT_URL."
+            sudo docker run --rm --memory 256m --memory-swap 256m --cpus 0.35 \
+              --env-file "$ENV_FILE" \
+              "$MIGRATOR_IMAGE" pnpm exec prisma migrate deploy --schema database/prisma/schema.prisma
+          else
+            echo "Checking migration status (read-only); deployment stops if migrations are pending."
+            sudo docker run --rm --memory 192m --memory-swap 192m --cpus 0.25 \
+              --env-file "$ENV_FILE" \
+              "$MIGRATOR_IMAGE" pnpm exec prisma migrate status --schema database/prisma/schema.prisma
+          fi
+
           # This 1 GB VM cannot safely run the old pair alongside migration tooling and new services.
           # Pulls are complete; now enter a short maintenance window and enable rollback.
           PROMOTED=1
           sudo docker stop --time 45 "$API_CONTAINER" "$WORKER_CONTAINER" >/dev/null 2>&1 || true
           sudo docker rm "$API_CONTAINER" "$WORKER_CONTAINER" >/dev/null 2>&1 || true
-
-          if [ "$RUN_MIGRATIONS" = "true" ]; then
-            echo "Applying pending Prisma migrations using DIRECT_URL."
-            sudo docker run --rm --memory 256m --memory-swap 256m --cpus 0.35 \
-              --env-file "$ENV_FILE" \
-              "$MIGRATOR_IMAGE" pnpm exec prisma migrate deploy --schema database/prisma/schema.prisma
-          else
-            echo "Checking migration status; deployment stops if migrations are pending."
-            sudo docker run --rm --memory 192m --memory-swap 192m --cpus 0.25 \
-              --env-file "$ENV_FILE" \
-              "$MIGRATOR_IMAGE" pnpm exec prisma migrate status --schema database/prisma/schema.prisma
-          fi
 
           sudo docker run -d --name "$API_CONTAINER" --restart unless-stopped \
             --memory 384m --memory-swap 384m --cpus 0.50 --pids-limit 128 \
