@@ -9,28 +9,59 @@ permissions:
 
 jobs:
   diagnose:
-    name: Inspect SSH and Firewall
+    name: Inspect and Repair SSH Firewall
     runs-on: [self-hosted, Linux, X64, chovia-staging]
     timeout-minutes: 3
 
     steps:
-      - name: Inspect SSH and firewall
+      - name: Inspect current SSH and firewall configuration
         run: |
+          set -e
+
           echo "===== SERVER ====="
           hostname
           date -u
 
-          echo "===== UFW STATUS ====="
-          sudo -n ufw status verbose || true
+          echo "===== CURRENT UFW STATUS ====="
+          sudo -n ufw status verbose
 
           echo "===== SSH SERVICE ====="
-          sudo -n systemctl is-active ssh || true
-          sudo -n systemctl status ssh --no-pager -l || true
+          sudo -n systemctl is-active ssh
+          sudo -n systemctl status ssh --no-pager -l
 
           echo "===== SSH LISTENER ====="
-          sudo -n ss -lntp | grep ':22' || true
+          sudo -n ss -lntp | grep ':22'
 
-          echo "===== SSH FIREWALL RULES ====="
-          sudo -n iptables -S INPUT || true
+      - name: Update SSH firewall allowlist
+        run: |
+          set -e
+
+          CURRENT_IP="105.112.102.132"
+          OLD_IP="105.112.97.232"
+
+          echo "===== ADDING CURRENT PUBLIC IP ====="
+          sudo -n ufw allow from "$CURRENT_IP" to any port 22 proto tcp
+
+          echo "===== VERIFYING CURRENT IP RULE ====="
+          sudo -n ufw status
+
+          echo "===== REMOVING OLD PUBLIC IP RULE ====="
+          sudo -n ufw --force delete allow from "$OLD_IP" to any port 22 proto tcp || true
+
+          echo "===== FINAL UFW STATUS ====="
+          sudo -n ufw status verbose
+
+      - name: Verify SSH remains operational
+        run: |
+          set -e
+
+          echo "===== SSH SERVICE ====="
+          sudo -n systemctl is-active ssh
+
+          echo "===== SSH LISTENER ====="
+          sudo -n ss -lntp | grep ':22'
+
+          echo "===== FINAL SSH FIREWALL RULE ====="
+          sudo -n ufw status | grep '22/tcp'
 
           echo "===== COMPLETED ====="
