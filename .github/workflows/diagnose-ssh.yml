@@ -1,0 +1,36 @@
+
+name: Diagnose OCI SSH Access
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diagnose:
+    name: Inspect SSH and Firewall
+    runs-on: [self-hosted, Linux, X64, chovia-staging]
+    timeout-minutes: 3
+
+    steps:
+      - name: Inspect SSH and firewall
+        run: |
+          echo "===== SERVER ====="
+          hostname
+          date -u
+
+          echo "===== UFW STATUS ====="
+          sudo -n ufw status verbose || true
+
+          echo "===== SSH SERVICE ====="
+          sudo -n systemctl is-active ssh || true
+          sudo -n systemctl status ssh --no-pager -l || true
+
+          echo "===== SSH LISTENER ====="
+          sudo -n ss -lntp | grep ':22' || true
+
+          echo "===== SSH FIREWALL RULES ====="
+          sudo -n iptables -S INPUT || true
+
+          echo "===== COMPLETED ====="
