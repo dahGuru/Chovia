@@ -14,6 +14,7 @@ import { locationService } from "../locations/location.service.js";
 import { commissionService } from "../pricing/commission.service.js";
 import { couponsService } from "../coupons/coupons.service.js";
 import { bonusesService } from "../bonuses/bonuses.service.js";
+import { queueRealtimeOutboxEvents } from "../../realtime/emit-outbox.js";
 import type {
   CheckoutRequestDto,
   CancelOrderRequestDto,
@@ -394,8 +395,31 @@ export class OrdersService {
         data: { restaurantId: null },
       });
 
+      await queueRealtimeOutboxEvents(
+        tx,
+        [`restaurant:${finalOrder.restaurantId}`, "admin:ops"],
+        {
+          event: "order.created",
+          aggregateType: "ORDER",
+          aggregateId: finalOrder.id,
+          data: {
+            orderId: finalOrder.id,
+            orderNumber: finalOrder.orderNumber,
+            status: finalOrder.status,
+            restaurantId: finalOrder.restaurantId,
+          },
+        },
+      );
+
       return finalOrder;
     });
+
+    try {
+      const { outboxDispatcher } = await import("../../jobs/outbox/outbox.dispatcher.js");
+      await outboxDispatcher.dispatchPendingEvents();
+    } catch {
+      // Safe: outbox record is already durably committed to PostgreSQL
+    }
 
     return serializeOrder(order);
   }
@@ -694,8 +718,35 @@ export class OrdersService {
         });
       }
 
+      await queueRealtimeOutboxEvents(
+        tx,
+        [
+          `order:${orderId}`,
+          ...(order.customer?.userId ? [`user:${order.customer.userId}`] : []),
+          `restaurant:${order.restaurantId}`,
+          "admin:ops",
+        ],
+        {
+          event: "order.cancelled",
+          aggregateType: "ORDER",
+          aggregateId: orderId,
+          data: {
+            orderId,
+            orderNumber: order.orderNumber,
+            status: "CANCELLED",
+          },
+        },
+      );
+
       return cancelledOrder;
     });
+
+    try {
+      const { outboxDispatcher } = await import("../../jobs/outbox/outbox.dispatcher.js");
+      await outboxDispatcher.dispatchPendingEvents();
+    } catch {
+      // Safe: outbox record is already durably committed to PostgreSQL
+    }
 
     return serializeOrder(updated);
   }
@@ -774,11 +825,38 @@ export class OrdersService {
         });
       }
 
+      await queueRealtimeOutboxEvents(
+        tx,
+        [
+          `order:${orderId}`,
+          ...(order.customer?.userId ? [`user:${order.customer.userId}`] : []),
+          `restaurant:${order.restaurantId}`,
+          "admin:ops",
+        ],
+        {
+          event: "order.status.updated",
+          aggregateType: "ORDER",
+          aggregateId: orderId,
+          data: {
+            orderId,
+            orderNumber: order.orderNumber,
+            status: "PREPARING",
+          },
+        },
+      );
+
       return tx.order.findUniqueOrThrow({
         where: { id: orderId },
         include: { items: true, restaurant: true, payment: true, statusHistory: true },
       });
     });
+
+    try {
+      const { outboxDispatcher } = await import("../../jobs/outbox/outbox.dispatcher.js");
+      await outboxDispatcher.dispatchPendingEvents();
+    } catch {
+      // Safe: outbox record is already durably committed to PostgreSQL
+    }
 
     return serializeOrder(updated);
   }
@@ -864,6 +942,26 @@ export class OrdersService {
         });
       }
 
+      await queueRealtimeOutboxEvents(
+        tx,
+        [
+          `order:${orderId}`,
+          ...(order.customer?.userId ? [`user:${order.customer.userId}`] : []),
+          `restaurant:${order.restaurantId}`,
+          "admin:ops",
+        ],
+        {
+          event: "order.status.updated",
+          aggregateType: "ORDER",
+          aggregateId: orderId,
+          data: {
+            orderId,
+            orderNumber: order.orderNumber,
+            status: "READY",
+          },
+        },
+      );
+
       return updatedOrder;
     });
 
@@ -933,11 +1031,79 @@ export class OrdersService {
         });
       }
 
-      return tx.order.findUniqueOrThrow({
+      const rejectedOrder = await tx.order.findUniqueOrThrow({
         where: { id: orderId },
         include: { items: true, restaurant: true, payment: true, statusHistory: true },
       });
+
+      if (
+        "couponRedemption" in tx &&
+        tx.couponRedemption &&
+        typeof tx.couponRedemption.findUnique === "function"
+      ) {
+        const redemption = await tx.couponRedemption.findUnique({
+          where: { orderId },
+          select: { status: true },
+        });
+        if (redemption && (redemption.status === "APPLIED" || redemption.status === "CONSUMED")) {
+          await couponsService.restoreForOrder(
+            {
+              orderId,
+              triggerType: "QUALIFYING_CANCELLATION",
+              reason: dto.reason,
+              idempotencyKey: `reject-restore:${orderId}`,
+              actorUserId: userId,
+            },
+            tx,
+          );
+        }
+      }
+
+      if (
+        BigInt((order as { bonusAppliedMinor?: bigint | number }).bonusAppliedMinor ?? 0) > 0n &&
+        order.customer?.userId &&
+        "bonusTransaction" in tx &&
+        tx.bonusTransaction &&
+        typeof tx.bonusTransaction.findMany === "function"
+      ) {
+        await bonusesService.releaseOrderBonus(tx, {
+          orderId,
+          customerUserId: order.customer.userId,
+          isPaid: rejectedOrder.payment?.status === "SUCCESS",
+          actorUserId: userId,
+          reason: dto.reason,
+        });
+      }
+
+      await queueRealtimeOutboxEvents(
+        tx,
+        [
+          `order:${orderId}`,
+          ...(order.customer?.userId ? [`user:${order.customer.userId}`] : []),
+          `restaurant:${order.restaurantId}`,
+          "admin:ops",
+        ],
+        {
+          event: "order.status.updated",
+          aggregateType: "ORDER",
+          aggregateId: orderId,
+          data: {
+            orderId,
+            orderNumber: order.orderNumber,
+            status: "REJECTED",
+          },
+        },
+      );
+
+      return rejectedOrder;
     });
+
+    try {
+      const { outboxDispatcher } = await import("../../jobs/outbox/outbox.dispatcher.js");
+      await outboxDispatcher.dispatchPendingEvents();
+    } catch {
+      // Safe: outbox record is already durably committed to PostgreSQL
+    }
 
     return serializeOrder(updated);
   }

@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import {
   ActivityTimeline,
   Button,
@@ -33,11 +34,13 @@ import {
 } from "../../hooks/useAdminQueries";
 import type { AdminOrderDto, PaymentStatus } from "../../types/admin-portal";
 
-export default function AdminOrdersPage() {
+function AdminOrdersContent() {
   const toast = useToast();
+  const searchParams = useSearchParams();
+  const initialSearch = searchParams.get("search") ?? "";
   const [statusTab, setStatusTab] = useState("ALL");
   const [paymentFilter, setPaymentFilter] = useState<string>("ALL");
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(initialSearch);
   const [page, setPage] = useState(1);
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [cancelTarget, setCancelTarget] = useState<AdminOrderDto | null>(null);
@@ -407,5 +410,19 @@ export default function AdminOrdersPage() {
         loading={cancelOrder.isPending}
       />
     </AdminShell>
+  );
+}
+
+export default function AdminOrdersPage() {
+  return (
+    <Suspense
+      fallback={
+        <AdminShell>
+          <TableSkeleton rows={6} />
+        </AdminShell>
+      }
+    >
+      <AdminOrdersContent />
+    </Suspense>
   );
 }

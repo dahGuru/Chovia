@@ -5,6 +5,7 @@ import { router, type Href } from "expo-router";
 import { Button } from "../../components/Button";
 import { ChevronRightIcon } from "../../components/Icons";
 import { EmptyState } from "../../components/StateViews";
+import { useRiderReviews, useRiderSessionProfile } from "../../hooks/useRiderQueries";
 import { useAuthStore } from "../../store/useAuthStore";
 
 const ProfileRow: React.FC<{ title: string; subtitle?: string; onPress: () => void }> = ({
@@ -32,6 +33,8 @@ export default function RiderProfileScreen() {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const logout = useAuthStore((s) => s.logout);
   const [avatarError, setAvatarError] = useState(false);
+  const { data: sessionProfile } = useRiderSessionProfile();
+  const { data: reviewsData } = useRiderReviews(1, 5);
 
   useEffect(() => {
     setAvatarError(false);
@@ -95,6 +98,59 @@ export default function RiderProfileScreen() {
               ROLE: {user.role} • {user.status}
             </Text>
           </View>
+        </View>
+
+        <View className="rounded-[20px] bg-chovia-card p-4 gap-3">
+          <View className="flex-row items-center justify-between">
+            <View>
+              <Text className="font-manrope-bold text-[16px] text-chovia-deep">
+                Rider Rating
+              </Text>
+              <Text className="font-manrope text-[12px] text-chovia-muted">
+                Based on customer delivery reviews
+              </Text>
+            </View>
+            <View className="items-end">
+              <Text className="font-manrope-bold text-[22px] text-chovia-deep">
+                {(reviewsData?.summary.ratingCount ?? sessionProfile?.ratingCount ?? 0) > 0
+                  ? `${(
+                      reviewsData?.summary.averageRating ??
+                      sessionProfile?.averageRating ??
+                      0
+                    ).toFixed(1)} ★`
+                  : "New"}
+              </Text>
+              <Text className="font-manrope text-[12px] text-chovia-muted">
+                {reviewsData?.summary.ratingCount ?? sessionProfile?.ratingCount ?? 0} ratings
+              </Text>
+            </View>
+          </View>
+
+          {reviewsData && reviewsData.items.length > 0 ? (
+            <View className="gap-2 border-t border-chovia-border pt-2.5">
+              {reviewsData.items.slice(0, 3).map((rev) => (
+                <View key={rev.id} className="gap-0.5 rounded-[12px] bg-chovia-background p-2.5">
+                  <View className="flex-row items-center justify-between">
+                    <Text className="font-manrope-semibold text-[12px] text-chovia-deep">
+                      {rev.customerDisplayName}
+                    </Text>
+                    <Text className="font-manrope-semibold text-[12px] text-chovia-gold">
+                      {"★".repeat(rev.rating)} ({rev.rating}.0)
+                    </Text>
+                  </View>
+                  {rev.comment && (
+                    <Text className="font-manrope text-[12px] text-chovia-muted">
+                      {rev.comment}
+                    </Text>
+                  )}
+                </View>
+              ))}
+            </View>
+          ) : (
+            <Text className="font-manrope text-[12px] text-chovia-muted">
+              No customer feedback yet. Complete deliveries to earn ratings.
+            </Text>
+          )}
         </View>
 
         <View className="rounded-[20px] bg-chovia-card px-4 py-1">

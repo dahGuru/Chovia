@@ -15,6 +15,7 @@ import type {
   AdminPricingConfigsDto,
   AdminRefundDto,
   AdminRestaurantDto,
+  AdminReviewDto,
   AdminRiderDto,
   AdminSettlementDto,
   AdminWalletRefundDto,
@@ -23,6 +24,8 @@ import type {
   PaymentStatus,
   RefundStatus,
   RestaurantStatus,
+  ReviewModerationStatus,
+  ReviewTargetType,
   RiderKycApplicationDto,
   RiderKycStatus,
   RiderStatus,
@@ -445,6 +448,32 @@ export const adminService = {
     return data;
   },
 
+  async reconcileWithdrawal(
+    withdrawalId: string,
+    reason: string,
+  ): Promise<{ id: string; status: string; providerStatus: string }> {
+    const { data } = await adminApi.post<{ id: string; status: string; providerStatus: string }>(
+      `/admin/withdrawals/${withdrawalId}/reconcile`,
+      { reason },
+    );
+    return data;
+  },
+
+  async createWalletRefund(
+    payload: {
+      orderId: string;
+      amountMinor: number;
+      eligibilityType: "CUSTOMER_CHOICE" | "SERVICE_RECOVERY_EXCEPTION";
+      reason: string;
+    },
+    idempotencyKey: string,
+  ): Promise<AdminWalletRefundDto> {
+    const { data } = await adminApi.post<AdminWalletRefundDto>("/admin/wallet-refunds", payload, {
+      headers: { "Idempotency-Key": idempotencyKey },
+    });
+    return data;
+  },
+
   async listWalletRefunds(params: {
     status?: string;
     page?: number;
@@ -543,6 +572,32 @@ export const adminService = {
     const { data } = await adminApi.post("/admin/coupons/restore", payload, {
       headers: { "Idempotency-Key": idempotencyKey },
     });
+    return data;
+  },
+
+  async listReviews(params: {
+    target?: "ALL" | ReviewTargetType;
+    moderationStatus?: ReviewModerationStatus;
+    rating?: number;
+    search?: string;
+    page?: number;
+    limit?: number;
+  }): Promise<PaginatedResponse<AdminReviewDto>> {
+    const { data } = await adminApi.get<PaginatedResponse<AdminReviewDto>>("/admin/reviews", {
+      params,
+    });
+    return data;
+  },
+
+  async moderateReview(
+    target: ReviewTargetType,
+    reviewId: string,
+    payload: { moderationStatus: ReviewModerationStatus; moderationNote?: string | null },
+  ): Promise<AdminReviewDto> {
+    const { data } = await adminApi.patch<AdminReviewDto>(
+      `/admin/reviews/${target}/${reviewId}/moderation`,
+      payload,
+    );
     return data;
   },
 };

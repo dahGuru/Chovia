@@ -4,6 +4,7 @@ import { formatCurrency, toMinorNumber, toMinorUnits } from "../../utils/money.j
 import { validateRiderEligibility } from "./delivery-eligibility.js";
 import { ledgerService } from "../ledger/ledger.service.js";
 import { assertNigerianCoordinates } from "../locations/nigeria-bounds.js";
+import { queueRealtimeOutboxEvents } from "../../realtime/emit-outbox.js";
 import type {
   UpdateRiderStatusDto,
   UpdateRiderLocationDto,
@@ -130,6 +131,8 @@ export class DeliveryService {
       kycStatus: rider.kycApplication?.status ?? "NOT_SUBMITTED",
       kycRejectionReason: rider.kycApplication?.rejectionReason ?? null,
       activeDeliveryCount: rider.deliveries.length,
+      averageRating: Number(rider.averageRating ?? 0),
+      ratingCount: rider.ratingCount ?? 0,
     };
   }
 
@@ -450,8 +453,50 @@ export class DeliveryService {
         data: { status: "ASSIGNED" },
       });
 
+      await queueRealtimeOutboxEvents(
+        tx,
+        [
+          `order:${delivery.orderId}`,
+          `rider:${rider.id}`,
+          `restaurant:${d.order.restaurantId}`,
+          "admin:ops",
+        ],
+        {
+          event: "delivery.assigned",
+          aggregateType: "DELIVERY",
+          aggregateId: deliveryId,
+          data: {
+            deliveryId,
+            orderId: delivery.orderId,
+            status: "ASSIGNED",
+          },
+        },
+      );
+
+      await queueRealtimeOutboxEvents(
+        tx,
+        [`order:${delivery.orderId}`, `restaurant:${d.order.restaurantId}`, "admin:ops"],
+        {
+          event: "order.status.updated",
+          aggregateType: "ORDER",
+          aggregateId: delivery.orderId,
+          data: {
+            orderId: delivery.orderId,
+            orderNumber: d.order.orderNumber,
+            status: "ASSIGNED",
+          },
+        },
+      );
+
       return d;
     });
+
+    try {
+      const { outboxDispatcher } = await import("../../jobs/outbox/outbox.dispatcher.js");
+      await outboxDispatcher.dispatchPendingEvents();
+    } catch {
+      // Safe: outbox record is already durably committed to PostgreSQL
+    }
 
     return serializeDelivery(updated);
   }
@@ -532,8 +577,50 @@ export class DeliveryService {
         data: { status: "OUT_FOR_DELIVERY" },
       });
 
+      await queueRealtimeOutboxEvents(
+        tx,
+        [
+          `order:${delivery.orderId}`,
+          `rider:${rider.id}`,
+          `restaurant:${d.order.restaurantId}`,
+          "admin:ops",
+        ],
+        {
+          event: "delivery.status.updated",
+          aggregateType: "DELIVERY",
+          aggregateId: deliveryId,
+          data: {
+            deliveryId,
+            orderId: delivery.orderId,
+            status: "OUT_FOR_DELIVERY",
+          },
+        },
+      );
+
+      await queueRealtimeOutboxEvents(
+        tx,
+        [`order:${delivery.orderId}`, `restaurant:${d.order.restaurantId}`, "admin:ops"],
+        {
+          event: "order.status.updated",
+          aggregateType: "ORDER",
+          aggregateId: delivery.orderId,
+          data: {
+            orderId: delivery.orderId,
+            orderNumber: d.order.orderNumber,
+            status: "OUT_FOR_DELIVERY",
+          },
+        },
+      );
+
       return d;
     });
+
+    try {
+      const { outboxDispatcher } = await import("../../jobs/outbox/outbox.dispatcher.js");
+      await outboxDispatcher.dispatchPendingEvents();
+    } catch {
+      // Safe: outbox record is already durably committed to PostgreSQL
+    }
 
     return serializeDelivery(updated);
   }
@@ -603,8 +690,50 @@ export class DeliveryService {
         });
       }
 
+      await queueRealtimeOutboxEvents(
+        tx,
+        [
+          `order:${delivery.orderId}`,
+          `rider:${rider.id}`,
+          `restaurant:${d.order.restaurantId}`,
+          "admin:ops",
+        ],
+        {
+          event: "delivery.status.updated",
+          aggregateType: "DELIVERY",
+          aggregateId: deliveryId,
+          data: {
+            deliveryId,
+            orderId: delivery.orderId,
+            status: "DELIVERED",
+          },
+        },
+      );
+
+      await queueRealtimeOutboxEvents(
+        tx,
+        [`order:${delivery.orderId}`, `restaurant:${d.order.restaurantId}`, "admin:ops"],
+        {
+          event: "order.status.updated",
+          aggregateType: "ORDER",
+          aggregateId: delivery.orderId,
+          data: {
+            orderId: delivery.orderId,
+            orderNumber: d.order.orderNumber,
+            status: "DELIVERED",
+          },
+        },
+      );
+
       return d;
     });
+
+    try {
+      const { outboxDispatcher } = await import("../../jobs/outbox/outbox.dispatcher.js");
+      await outboxDispatcher.dispatchPendingEvents();
+    } catch {
+      // Safe: outbox record is already durably committed to PostgreSQL
+    }
 
     return serializeDelivery(updated);
   }

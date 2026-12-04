@@ -46,6 +46,34 @@ export interface RiderSessionProfileResponseDto {
   kycStatus: RiderKycStatus;
   kycRejectionReason?: string | null;
   activeDeliveryCount: number;
+  averageRating?: number;
+  ratingCount?: number;
+}
+
+export interface RiderReviewItemDto {
+  id: string;
+  targetType: "RESTAURANT" | "RIDER";
+  orderId: string;
+  rating: number;
+  comment: string | null;
+  customerDisplayName: string;
+  moderationStatus: "PUBLISHED" | "FLAGGED" | "HIDDEN";
+  canEdit: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PaginatedRiderReviewsDto {
+  summary: {
+    averageRating: number;
+    ratingCount: number;
+    distribution: { "1": number; "2": number; "3": number; "4": number; "5": number };
+  };
+  items: RiderReviewItemDto[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
 }
 
 export interface RiderDocumentResponseDto {
@@ -269,6 +297,11 @@ export const riderDeliveryService = {
 
   async trackDelivery(orderId: string): Promise<DeliveryTrackingResponseDto> {
     const { data } = await api.get<DeliveryTrackingResponseDto>(`/deliveries/${orderId}/track`);
+    return data;
+  },
+
+  async getMyReviews(params?: { page?: number; limit?: number }): Promise<PaginatedRiderReviewsDto> {
+    const { data } = await api.get<PaginatedRiderReviewsDto>("/riders/me/reviews", { params });
     return data;
   },
 };

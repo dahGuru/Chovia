@@ -19,6 +19,7 @@ export const riderQueryKeys = {
   tracking: (orderId: string) => ["rider", "tracking", orderId] as const,
   notifications: ["rider", "notifications"] as const,
   profile: ["rider", "profile"] as const,
+  reviews: (page = 1) => ["rider", "reviews", page] as const,
 };
 
 export function useRiderSessionProfile() {
@@ -225,5 +226,15 @@ export function useUpdateRiderProfile() {
       void hydrate();
       void qc.invalidateQueries({ queryKey: riderQueryKeys.riderProfile });
     },
+  });
+}
+
+export function useRiderReviews(page = 1, limit = 10) {
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  return useQuery({
+    queryKey: riderQueryKeys.reviews(page),
+    queryFn: () => riderDeliveryService.getMyReviews({ page, limit }),
+    enabled: isAuthenticated,
+    staleTime: 30_000,
   });
 }

@@ -345,3 +345,29 @@ export interface UploadedImageDto {
   bytes?: number;
   resourceType?: string;
 }
+
+export interface RestaurantReviewDto {
+  id: string;
+  targetType: "RESTAURANT" | "RIDER";
+  orderId: string;
+  rating: number;
+  comment: string | null;
+  customerDisplayName: string;
+  moderationStatus: "PUBLISHED" | "FLAGGED" | "HIDDEN";
+  canEdit: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PaginatedRestaurantReviewsDto {
+  summary: {
+    averageRating: number;
+    ratingCount: number;
+    distribution: { "1": number; "2": number; "3": number; "4": number; "5": number };
+  };
+  items: RestaurantReviewDto[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}

@@ -3,7 +3,13 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ToastProvider } from "@chovia/web-ui";
+import { useAdminRealtime } from "../hooks/useAdminRealtime";
 import { useAdminAuthStore } from "../store/useAuthStore";
+
+function AdminRealtimeBridge() {
+  useAdminRealtime();
+  return null;
+}
 
 export function Providers({ children }: { children: ReactNode }) {
   const [queryClient] = useState(
@@ -27,6 +33,7 @@ export function Providers({ children }: { children: ReactNode }) {
 
   return (
     <QueryClientProvider client={queryClient}>
+      <AdminRealtimeBridge />
       <ToastProvider>{children}</ToastProvider>
     </QueryClientProvider>
   );

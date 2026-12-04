@@ -6,7 +6,13 @@ import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { useAppFonts } from "../hooks/useAppFonts";
+import { useRiderRealtime } from "../hooks/useRiderRealtime";
 import { useAuthStore } from "../store/useAuthStore";
+
+function RiderRealtimeBridge() {
+  useRiderRealtime();
+  return null;
+}
 import { ENV } from "../utils/env";
 
 const queryClient = new QueryClient({
@@ -52,6 +58,7 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <QueryClientProvider client={queryClient}>
+        <RiderRealtimeBridge />
         <StatusBar style="dark" />
         <Stack screenOptions={{ headerShown: false }} />
       </QueryClientProvider>

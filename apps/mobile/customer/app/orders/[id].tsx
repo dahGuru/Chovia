@@ -17,6 +17,7 @@ import type { GeoJsonLineString, MapClientConfig, MapMarker } from "@chovia/type
 import { ScreenHeader } from "../../components/AccountHeader";
 import { Button } from "../../components/Button";
 import { ChoviaMapView } from "../../components/ChoviaMapView";
+import { OrderReviewSection } from "../../components/OrderReviewSection";
 import {
   BikeIcon,
   ChatIcon,
@@ -33,6 +34,7 @@ import {
   useInitializePayment,
   useOrder,
 } from "../../hooks/useCustomerQueries";
+import { useCustomerOrderRoom } from "../../hooks/useCustomerRealtime";
 import { ApiClientError } from "../../services/api";
 import { locationService } from "../../services/locationService";
 import { formatShortDate, getOrderStatusMeta } from "../../utils/formatters";
@@ -63,6 +65,7 @@ function getProgressStep(status: string, deliveryStatus?: string): number {
 export default function CustomerOrderDetailsScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const orderId = typeof id === "string" ? id : "";
+  useCustomerOrderRoom(orderId);
 
   const {
     data: order,
@@ -405,7 +408,16 @@ export default function CustomerOrderDetailsScreen() {
               </View>
             )}
 
-            <Button label="Order Details" onPress={() => setShowDetailsModal(true)} />
+            <View className="gap-2">
+              {order.status === "DELIVERED" && (
+                <Button
+                  label="Rate Restaurant & Rider"
+                  variant="secondary"
+                  onPress={() => setShowDetailsModal(true)}
+                />
+              )}
+              <Button label="Order Details" onPress={() => setShowDetailsModal(true)} />
+            </View>
           </View>
         </View>
       </View>
@@ -516,6 +528,12 @@ export default function CustomerOrderDetailsScreen() {
                 ))}
               </View>
             )}
+
+            <OrderReviewSection
+              orderId={order.id}
+              restaurantId={order.restaurantId}
+              isDelivered={order.status === "DELIVERED"}
+            />
 
             {CANCELLABLE_STATUSES.has(order.status) && (
               <Button

@@ -8,6 +8,8 @@ import {
   couponRestorationResponseSchema,
   createCouponRequestSchema,
   restoreCouponRequestSchema,
+  validateCouponRequestSchema,
+  validateCouponResponseSchema,
 } from "./dto/coupon.dto.js";
 
 const idempotencyHeaderSchema = z.object({
@@ -67,6 +69,33 @@ export const adminCouponRoutes: FastifyPluginAsync = async (fastify) => {
         idempotencyKey: headers["idempotency-key"],
         actorUserId: request.user.id,
       });
+    },
+  );
+};
+
+export const customerCouponRoutes: FastifyPluginAsync = async (fastify) => {
+  fastify.addHook("preHandler", fastify.authenticate);
+  fastify.addHook("preHandler", authorize(["CUSTOMER"]));
+
+  fastify.post(
+    "/validate",
+    {
+      schema: {
+        description: "Validate a promotional coupon code against current cart subtotal",
+        tags: ["Coupons"],
+        security: [{ bearerAuth: [] }],
+        body: validateCouponRequestSchema,
+        response: { 200: validateCouponResponseSchema },
+      },
+    },
+    async (request, reply) => {
+      const body = validateCouponRequestSchema.parse(request.body);
+      const result = await couponsService.validateForCustomer({
+        couponCode: body.couponCode,
+        customerUserId: request.user.id,
+        subtotalMinor: body.subtotalMinor,
+      });
+      return reply.status(200).send(result);
     },
   );
 };

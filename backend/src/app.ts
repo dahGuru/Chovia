@@ -46,7 +46,8 @@ import {
   customerWalletRefundRoutes,
 } from "./modules/wallet-refunds/wallet-refunds.routes.js";
 import { adminBonusRoutes, customerBonusRoutes } from "./modules/bonuses/bonuses.routes.js";
-import { adminCouponRoutes } from "./modules/coupons/coupons.routes.js";
+import { adminCouponRoutes, customerCouponRoutes } from "./modules/coupons/coupons.routes.js";
+import { reviewsRoutes } from "./modules/reviews/reviews.routes.js";
 
 export async function buildApp() {
   const app = Fastify({
@@ -320,9 +321,11 @@ export async function buildApp() {
       await v1.register(adminWalletRefundRoutes, { prefix: "/admin/wallet-refunds" });
       await v1.register(adminBonusRoutes, { prefix: "/admin/bonuses" });
       await v1.register(adminCouponRoutes, { prefix: "/admin/coupons" });
+      await v1.register(customerCouponRoutes, { prefix: "/coupons" });
       await v1.register(favoritesRoutes, { prefix: "/favorites" });
       await v1.register(taxonomyRoutes);
       await v1.register(locationsRoutes, { prefix: "/locations" });
+      await v1.register(reviewsRoutes);
     },
     { prefix: "/api/v1" },
   );

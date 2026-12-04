@@ -3,6 +3,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { prisma } from "../database/prisma.js";
 import { couponsService } from "../modules/coupons/coupons.service.js";
 import { bonusesService } from "../modules/bonuses/bonuses.service.js";
+import { reviewsService } from "../modules/reviews/reviews.service.js";
 
 const RUN_DB_CONCURRENCY = process.env.RUN_DB_CONCURRENCY_TESTS === "true";
 
@@ -205,6 +206,91 @@ describe.skipIf(!RUN_DB_CONCURRENCY)(
 
       const updatedGrant = await prisma.bonusGrant.findUniqueOrThrow({ where: { id: grant.id } });
       expect(updatedGrant.remainingMinor).toBe(40000n);
+    });
+
+    it("serializes concurrent restaurant review submissions and moderation without stale aggregates", async () => {
+      const uid1 = randomUUID();
+      const uid2 = randomUUID();
+      const restId = randomUUID();
+      const orderId1 = randomUUID();
+      const orderId2 = randomUUID();
+      createdUserIds.push(uid1, uid2);
+      createdRestaurantIds.push(restId);
+
+      for (const [idx, uid] of [uid1, uid2].entries()) {
+        await prisma.user.create({
+          data: {
+            id: uid,
+            email: `rev-conc-${idx}-${uid.slice(0, 6)}@test.chovia.local`,
+            passwordHash: "x",
+            name: `Rev User ${idx}`,
+            firstName: "Rev",
+            lastName: `User${idx}`,
+            phone: `+2348099${String(Math.floor(Math.random() * 1e7)).padStart(7, "0")}`,
+            role: "CUSTOMER",
+            customerProfile: { create: { firstName: "Rev", lastName: `User${idx}` } },
+          },
+        });
+      }
+
+      await prisma.restaurant.create({
+        data: {
+          id: restId,
+          name: "Concurrent Review Bistro",
+          phone: "+2348011112233",
+          address: "Victoria Island",
+          latitude: 6.4281,
+          longitude: 3.4219,
+          status: "ACTIVE",
+        },
+      });
+
+      const profiles = await prisma.customerProfile.findMany({
+        where: { userId: { in: [uid1, uid2] } },
+      });
+      const prof1 = profiles.find((p) => p.userId === uid1)!;
+      const prof2 = profiles.find((p) => p.userId === uid2)!;
+
+      for (const [oid, pid, num] of [
+        [orderId1, prof1.id, `ORD-R1-${restId.slice(0, 6)}`],
+        [orderId2, prof2.id, `ORD-R2-${restId.slice(0, 6)}`],
+      ] as const) {
+        await prisma.order.create({
+          data: {
+            id: oid,
+            orderNumber: num,
+            customerId: pid,
+            restaurantId: restId,
+            status: "DELIVERED",
+            subtotal: 5000,
+            totalAmount: 5000,
+            deliveryAddressText: "VI",
+            deliveryLatitude: 6.4281,
+            deliveryLongitude: 3.4219,
+          },
+        });
+      }
+
+      const [r1, r2] = await Promise.all([
+        reviewsService.createRestaurantReview(uid1, orderId1, { rating: 5, comment: "Great" }),
+        reviewsService.createRestaurantReview(uid2, orderId2, { rating: 3, comment: "Good" }),
+      ]);
+
+      const afterCreate = await prisma.restaurant.findUniqueOrThrow({ where: { id: restId } });
+      expect(afterCreate.ratingCount).toBe(2);
+      expect(Number(afterCreate.averageRating)).toBe(4);
+
+      await Promise.all([
+        reviewsService.moderateReview(uid1, "RESTAURANT", r2.id, { moderationStatus: "HIDDEN" }),
+        reviewsService.updateRestaurantReview(uid1, orderId1, { rating: 4 }),
+      ]);
+
+      const afterMod = await prisma.restaurant.findUniqueOrThrow({ where: { id: restId } });
+      expect(afterMod.ratingCount).toBe(1);
+      expect(Number(afterMod.averageRating)).toBe(4);
+      expect(r1.id).toBeTruthy();
+
+      await prisma.restaurantReview.deleteMany({ where: { restaurantId: restId } });
     });
   },
 );

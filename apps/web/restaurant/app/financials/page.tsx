@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   AlertIcon,
   Button,
@@ -11,10 +11,13 @@ import {
   CardTitle,
   DataTable,
   ErrorState,
+  FormField,
+  Input,
   LoadingSpinner,
   Modal,
   PageHeader,
   Pagination,
+  Select,
   StatCard,
   StatusBadge,
   TableSkeleton,
@@ -22,11 +25,14 @@ import {
   formatDateTime,
   formatNairaFromMinor,
   normalizeApiError,
+  useToast,
   type TableColumn,
 } from "@chovia/web-ui";
 import { RestaurantShell } from "../../components/RestaurantShell";
 import {
   useActiveRestaurant,
+  useAddRestaurantBankAccount,
+  useAvailableBanks,
   useRestaurantBankAccounts,
   useRestaurantMetrics,
   useRestaurantOrders,
@@ -36,14 +42,45 @@ import {
 import type { OrderDto } from "../../types/restaurant-portal";
 
 export default function FinancialsPage() {
+  const toast = useToast();
   const { activeRestaurant } = useActiveRestaurant();
   const restaurantId = activeRestaurant?.id ?? "";
   const [page, setPage] = useState(1);
   const [selectedSettlementId, setSelectedSettlementId] = useState<string | null>(null);
+  const [showAddBankModal, setShowAddBankModal] = useState(false);
+  const [bankCode, setBankCode] = useState("");
+  const [accountNumber, setAccountNumber] = useState("");
+  const bankAccountIdemKeyRef = useRef<string | null>(null);
 
   const settlementsQuery = useRestaurantSettlements(restaurantId, 1);
   const settlementDetailQuery = useRestaurantSettlementDetail(restaurantId, selectedSettlementId);
   const bankAccountsQuery = useRestaurantBankAccounts(restaurantId);
+  const banksQuery = useAvailableBanks();
+  const addBankAccountMutation = useAddRestaurantBankAccount(restaurantId);
+  const isOwner = activeRestaurant?.membershipRole === "RESTAURANT_OWNER";
+
+  const handleAddBankAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!bankCode || !/^\d{10}$/.test(accountNumber.trim())) {
+      toast.error("Invalid bank details", "Select a bank and enter a 10-digit account number.");
+      return;
+    }
+    try {
+      bankAccountIdemKeyRef.current ??= `rest-bank-${restaurantId}-${Date.now()}`;
+      await addBankAccountMutation.mutateAsync({
+        bankCode,
+        accountNumber: accountNumber.trim(),
+        idempotencyKey: bankAccountIdemKeyRef.current,
+      });
+      bankAccountIdemKeyRef.current = null;
+      toast.success("Bank account added", "Settlement bank account registered.");
+      setShowAddBankModal(false);
+      setBankCode("");
+      setAccountNumber("");
+    } catch (err) {
+      toast.error("Failed to add bank account", normalizeApiError(err).message);
+    }
+  };
 
   const {
     data: metrics,
@@ -255,17 +292,28 @@ export default function FinancialsPage() {
               </div>
             </CardHeader>
             <CardContent className="space-y-4">
-              {bankAccountsQuery.data && bankAccountsQuery.data.length > 0 && (
-                <div className="rounded-xl border border-[#E2EBE6] bg-[#F8FAF9] p-3 text-xs text-[#0D2621]">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E2EBE6] bg-[#F8FAF9] p-3 text-xs text-[#0D2621]">
+                <div className="space-y-1">
                   <p className="font-bold">Settlement Bank Accounts</p>
-                  {bankAccountsQuery.data.map((acc) => (
-                    <p key={acc.id} className="mt-1 text-[#52665F]">
-                      {acc.bankName} · {acc.accountNumber} ({acc.accountName ?? "Pending"}) —{" "}
-                      <strong>{acc.status}</strong>
+                  {bankAccountsQuery.data && bankAccountsQuery.data.length > 0 ? (
+                    bankAccountsQuery.data.map((acc) => (
+                      <p key={acc.id} className="text-[#52665F]">
+                        {acc.bankName} · {acc.accountNumber} ({acc.accountName ?? "Pending"}) —{" "}
+                        <strong>{acc.status}</strong>
+                      </p>
+                    ))
+                  ) : (
+                    <p className="text-[#64786E]">
+                      No settlement bank account registered yet.
                     </p>
-                  ))}
+                  )}
                 </div>
-              )}
+                {isOwner && (
+                  <Button size="sm" variant="secondary" onClick={() => setShowAddBankModal(true)}>
+                    Add Bank Account
+                  </Button>
+                )}
+              </div>
 
               {settlementsQuery.isLoading ? (
                 <TableSkeleton rows={3} />
@@ -346,6 +394,47 @@ export default function FinancialsPage() {
             </div>
           </div>
         ) : null}
+      </Modal>
+
+      <Modal
+        open={showAddBankModal}
+        onClose={() => setShowAddBankModal(false)}
+        title="Register Settlement Bank Account"
+        description="Add a verified Nigerian bank account for weekly restaurant payouts."
+      >
+        <form onSubmit={handleAddBankAccount} className="space-y-4">
+          <FormField label="Bank" htmlFor="rest-bank-select" required>
+            <Select
+              id="rest-bank-select"
+              value={bankCode}
+              onChange={(e) => setBankCode(e.target.value)}
+            >
+              <option value="">Select bank...</option>
+              {(banksQuery.data ?? []).map((bank) => (
+                <option key={bank.code} value={bank.code}>
+                  {bank.name}
+                </option>
+              ))}
+            </Select>
+          </FormField>
+          <FormField label="Account Number (10 digits)" htmlFor="rest-account-number" required>
+            <Input
+              id="rest-account-number"
+              value={accountNumber}
+              onChange={(e) => setAccountNumber(e.target.value)}
+              placeholder="0123456789"
+              maxLength={10}
+            />
+          </FormField>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="secondary" onClick={() => setShowAddBankModal(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" loading={addBankAccountMutation.isPending}>
+              Save Bank Account
+            </Button>
+          </div>
+        </form>
       </Modal>
     </RestaurantShell>
   );

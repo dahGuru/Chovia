@@ -45,6 +45,26 @@ export const couponResponseSchema = z
   })
   .strict();
 
+export const validateCouponRequestSchema = z
+  .object({
+    couponCode: z.string().trim().min(3).max(40),
+    subtotalMinor: z.number().int().nonnegative().safe(),
+  })
+  .strict();
+
+export type ValidateCouponRequestDto = z.infer<typeof validateCouponRequestSchema>;
+
+export const validateCouponResponseSchema = z
+  .object({
+    valid: z.boolean(),
+    code: z.string(),
+    name: z.string(),
+    discountType: z.string(),
+    discountMinor: z.number().int().nonnegative(),
+    fundingSource: z.string(),
+  })
+  .strict();
+
 export const couponRestorationResponseSchema = z
   .object({
     id: z.string().uuid(),

@@ -194,6 +194,8 @@ export const restaurantResponseSchema = z
     availability: z.enum(["OPEN", "CLOSED", "SUSPENDED"]),
     manualClosure: z.boolean().optional(),
     rejectionReason: z.string().nullable().optional(),
+    averageRating: z.number().min(0).max(5).optional(),
+    ratingCount: z.number().int().nonnegative().optional(),
     distanceKm: z.number().nullable().optional(),
     cuisines: z.array(z.string()).optional(),
     cuisineIds: z.array(z.string().uuid()).optional(),

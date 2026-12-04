@@ -7,6 +7,8 @@ import type {
   PaymentStatus,
   RefundStatus,
   RestaurantStatus,
+  ReviewModerationStatus,
+  ReviewTargetType,
   RiderKycStatus,
   RiderStatus,
   UserStatus,
@@ -511,6 +513,37 @@ export function useAdminWalletRefunds(params: { status?: string; page?: number; 
   });
 }
 
+export function useCreateWalletRefund() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: {
+      orderId: string;
+      amountMinor: number;
+      eligibilityType: "CUSTOMER_CHOICE" | "SERVICE_RECOVERY_EXCEPTION";
+      reason: string;
+      idempotencyKey: string;
+    }) => {
+      const { idempotencyKey, ...payload } = vars;
+      return adminService.createWalletRefund(payload, idempotencyKey);
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["admin", "walletRefunds"] });
+      void qc.invalidateQueries({ queryKey: ["admin", "auditLogs"] });
+    },
+  });
+}
+
+export function useReconcileWithdrawal() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { withdrawalId: string; reason: string }) =>
+      adminService.reconcileWithdrawal(vars.withdrawalId, vars.reason),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["admin", "auditLogs"] });
+    },
+  });
+}
+
 export function useWalletRefundDecision() {
   const qc = useQueryClient();
   return useMutation({
@@ -607,6 +640,44 @@ export function useRestoreCoupon() {
       ),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["admin", "coupons"] });
+      void qc.invalidateQueries({ queryKey: ["admin", "auditLogs"] });
+    },
+  });
+}
+
+export function useAdminReviews(params: {
+  target?: "ALL" | ReviewTargetType;
+  moderationStatus?: ReviewModerationStatus;
+  rating?: number;
+  search?: string;
+  page?: number;
+  limit?: number;
+}) {
+  const enabled = useIsAdminReady();
+  return useQuery({
+    queryKey: ["admin", "reviews", params],
+    queryFn: () => adminService.listReviews(params),
+    enabled,
+  });
+}
+
+export function useModerateReview() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: {
+      target: ReviewTargetType;
+      reviewId: string;
+      moderationStatus: ReviewModerationStatus;
+      moderationNote?: string | null;
+    }) =>
+      adminService.moderateReview(vars.target, vars.reviewId, {
+        moderationStatus: vars.moderationStatus,
+        moderationNote: vars.moderationNote ?? null,
+      }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["admin", "reviews"] });
+      void qc.invalidateQueries({ queryKey: ["admin", "restaurants"] });
+      void qc.invalidateQueries({ queryKey: ["admin", "riders"] });
       void qc.invalidateQueries({ queryKey: ["admin", "auditLogs"] });
     },
   });

@@ -59,6 +59,7 @@ export function RestaurantShell({
       ...(activeOrdersBadge > 0 ? { badge: activeOrdersBadge } : {}),
     },
     { href: "/menu", label: "Menu", icon: <MenuIcon size={18} /> },
+    { href: "/reviews", label: "Reviews", icon: <DashboardIcon size={18} /> },
     { href: "/profile", label: "Store & Hours", icon: <StoreIcon size={18} /> },
     { href: "/staff", label: "Staff", icon: <UsersIcon size={18} /> },
     { href: "/financials", label: "Financials", icon: <WalletIcon size={18} /> },

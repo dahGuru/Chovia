@@ -8,6 +8,7 @@ import type {
   GlobalCategoryDto,
   IdentityChangeRequestDto,
   OperatingHourEntry,
+  PaginatedRestaurantReviewsDto,
   RestaurantAvailability,
   RestaurantDto,
   RestaurantMetricsDto,
@@ -155,6 +156,11 @@ export const restaurantService = {
     return data;
   },
 
+  async listBanks(): Promise<Array<{ name: string; code: string }>> {
+    const { data } = await api.get<{ banks: Array<{ name: string; code: string }> }>("/wallet/banks");
+    return data.banks;
+  },
+
   async listBankAccounts(restaurantId: string) {
     const { data } = await api.get<{
       accounts: Array<{
@@ -178,6 +184,17 @@ export const restaurantService = {
     const { data } = await api.post(`/restaurants/${restaurantId}/bank-accounts`, payload, {
       headers: { "Idempotency-Key": idempotencyKey },
     });
+    return data;
+  },
+
+  async getManagedReviews(
+    restaurantId: string,
+    params?: { page?: number; limit?: number; rating?: number }
+  ): Promise<PaginatedRestaurantReviewsDto> {
+    const { data } = await api.get<PaginatedRestaurantReviewsDto>(
+      `/restaurants/${restaurantId}/reviews/manage`,
+      { params }
+    );
     return data;
   },
 };

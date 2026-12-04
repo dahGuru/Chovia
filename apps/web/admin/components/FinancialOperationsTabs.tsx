@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   Button,
   Card,
@@ -13,6 +13,7 @@ import {
   FormField,
   Input,
   Modal,
+  Select,
   StatusBadge,
   TableSkeleton,
   Textarea,
@@ -28,8 +29,10 @@ import {
   useAdminSettlements,
   useAdminWalletRefunds,
   useCreateCoupon,
+  useCreateWalletRefund,
   useGenerateWeeklySettlements,
   useIssueBonus,
+  useReconcileWithdrawal,
   useReverseBonus,
   useSettlementAction,
   useWalletRefundDecision,
@@ -275,12 +278,68 @@ export function SettlementsTab() {
 export function WalletRefundsTab() {
   const toast = useToast();
   const refundsQuery = useAdminWalletRefunds({ page: 1, limit: 25 });
+  const createRefundMutation = useCreateWalletRefund();
+  const reconcileWithdrawalMutation = useReconcileWithdrawal();
   const decisionMutation = useWalletRefundDecision();
   const [decisionTarget, setDecisionTarget] = useState<null | {
     refund: AdminWalletRefundDto;
     decision: "APPROVE" | "REJECT";
   }>(null);
   const [reason, setReason] = useState("");
+  const [newOrderId, setNewOrderId] = useState("");
+  const [newAmountNaira, setNewAmountNaira] = useState("");
+  const [newEligibility, setNewEligibility] = useState<
+    "CUSTOMER_CHOICE" | "SERVICE_RECOVERY_EXCEPTION"
+  >("SERVICE_RECOVERY_EXCEPTION");
+  const [newReason, setNewReason] = useState("");
+  const [withdrawalId, setWithdrawalId] = useState("");
+  const [withdrawalReason, setWithdrawalReason] = useState("");
+  const createRefundIdemKeyRef = useRef<string | null>(null);
+
+  const handleCreateWalletRefund = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const amountMinor = Math.round(Number(newAmountNaira) * 100);
+    if (!newOrderId.trim() || !Number.isFinite(amountMinor) || amountMinor <= 0 || newReason.trim().length < 5) {
+      toast.error("Invalid refund details", "Enter a valid order UUID, positive NGN amount, and reason.");
+      return;
+    }
+    try {
+      createRefundIdemKeyRef.current ??= `adm-wref-${newOrderId.trim()}-${Date.now()}`;
+      await createRefundMutation.mutateAsync({
+        orderId: newOrderId.trim(),
+        amountMinor,
+        eligibilityType: newEligibility,
+        reason: newReason.trim(),
+        idempotencyKey: createRefundIdemKeyRef.current,
+      });
+      createRefundIdemKeyRef.current = null;
+      toast.success("Wallet refund created", "Request created and queued for approval.");
+      setNewOrderId("");
+      setNewAmountNaira("");
+      setNewReason("");
+    } catch (err) {
+      toast.error("Creation failed", normalizeApiError(err).message);
+    }
+  };
+
+  const handleReconcileWithdrawal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!withdrawalId.trim() || withdrawalReason.trim().length < 5) {
+      toast.error("Invalid input", "Enter a withdrawal UUID and at least 5 characters for reason.");
+      return;
+    }
+    try {
+      const res = await reconcileWithdrawalMutation.mutateAsync({
+        withdrawalId: withdrawalId.trim(),
+        reason: withdrawalReason.trim(),
+      });
+      toast.success("Withdrawal reconciled", `Provider status: ${res.status}`);
+      setWithdrawalId("");
+      setWithdrawalReason("");
+    } catch (err) {
+      toast.error("Reconciliation failed", normalizeApiError(err).message);
+    }
+  };
 
   const handleDecision = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -363,6 +422,94 @@ export function WalletRefundsTab() {
 
   return (
     <div className="space-y-4">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <Card>
+          <CardHeader>
+            <CardTitle>Create Wallet Refund</CardTitle>
+            <CardDescription>
+              Initiate a customer-choice or service-recovery wallet refund for an eligible order.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <form onSubmit={handleCreateWalletRefund} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <FormField label="Order ID (UUID)" required>
+                <Input
+                  value={newOrderId}
+                  onChange={(e) => setNewOrderId(e.target.value)}
+                  placeholder="Order UUID"
+                />
+              </FormField>
+              <FormField label="Amount (NGN)" required>
+                <Input
+                  type="number"
+                  step="0.01"
+                  value={newAmountNaira}
+                  onChange={(e) => setNewAmountNaira(e.target.value)}
+                  placeholder="2500"
+                />
+              </FormField>
+              <FormField label="Eligibility">
+                <Select
+                  value={newEligibility}
+                  onChange={(e) =>
+                    setNewEligibility(
+                      e.target.value as "CUSTOMER_CHOICE" | "SERVICE_RECOVERY_EXCEPTION"
+                    )
+                  }
+                >
+                  <option value="SERVICE_RECOVERY_EXCEPTION">Service Recovery Exception</option>
+                  <option value="CUSTOMER_CHOICE">Customer Choice</option>
+                </Select>
+              </FormField>
+              <FormField label="Reason" required>
+                <Input
+                  value={newReason}
+                  onChange={(e) => setNewReason(e.target.value)}
+                  placeholder="Audit reason..."
+                />
+              </FormField>
+              <div className="sm:col-span-2 flex justify-end">
+                <Button type="submit" loading={createRefundMutation.isPending}>
+                  Create Wallet Refund
+                </Button>
+              </div>
+            </form>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Reconcile Rider Withdrawal</CardTitle>
+            <CardDescription>
+              Verify a Paystack transfer and reconcile the withdrawal ledger status.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <form onSubmit={handleReconcileWithdrawal} className="grid grid-cols-1 gap-3">
+              <FormField label="Withdrawal ID (UUID)" required>
+                <Input
+                  value={withdrawalId}
+                  onChange={(e) => setWithdrawalId(e.target.value)}
+                  placeholder="Withdrawal UUID"
+                />
+              </FormField>
+              <FormField label="Audit Reason" required>
+                <Input
+                  value={withdrawalReason}
+                  onChange={(e) => setWithdrawalReason(e.target.value)}
+                  placeholder="Reason for manual Paystack reconciliation..."
+                />
+              </FormField>
+              <div className="flex justify-end">
+                <Button type="submit" variant="secondary" loading={reconcileWithdrawalMutation.isPending}>
+                  Reconcile Withdrawal
+                </Button>
+              </div>
+            </form>
+          </CardContent>
+        </Card>
+      </div>
+
       {refundsQuery.isLoading ? (
         <TableSkeleton rows={5} />
       ) : refundsQuery.isError ? (

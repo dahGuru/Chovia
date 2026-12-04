@@ -433,3 +433,28 @@ export interface AdminCouponDto {
   expiresAt: string;
   createdAt: string;
 }
+
+export type ReviewTargetType = "RESTAURANT" | "RIDER";
+export type ReviewModerationStatus = "PUBLISHED" | "FLAGGED" | "HIDDEN";
+
+export interface AdminReviewDto {
+  id: string;
+  targetType: ReviewTargetType;
+  orderId: string;
+  orderNumber: string;
+  customerId: string;
+  customerName: string;
+  restaurantId: string | null;
+  restaurantName: string | null;
+  riderId: string | null;
+  riderName: string | null;
+  rating: number;
+  comment: string | null;
+  editCount: number;
+  moderationStatus: ReviewModerationStatus;
+  moderationNote: string | null;
+  moderatedByUserId: string | null;
+  moderatedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}

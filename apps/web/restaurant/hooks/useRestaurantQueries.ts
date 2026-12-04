@@ -399,3 +399,45 @@ export function useRestaurantBankAccounts(restaurantId: string | null | undefine
     enabled: Boolean(restaurantId),
   });
 }
+
+export function useAvailableBanks() {
+  return useQuery({
+    queryKey: ["wallet", "banks"],
+    queryFn: () => restaurantService.listBanks(),
+    staleTime: 10 * 60_000,
+  });
+}
+
+export function useAddRestaurantBankAccount(restaurantId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { bankCode: string; accountNumber: string; idempotencyKey: string }) =>
+      restaurantService.addBankAccount(
+        restaurantId,
+        { bankCode: vars.bankCode, accountNumber: vars.accountNumber },
+        vars.idempotencyKey
+      ),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: ["restaurants", restaurantId, "bank-accounts"],
+      });
+    },
+  });
+}
+
+export function useManagedRestaurantReviews(
+  restaurantId: string | null | undefined,
+  params?: { page?: number; limit?: number; rating?: number }
+) {
+  return useQuery({
+    queryKey: [
+      "restaurants",
+      restaurantId ?? "",
+      "reviews",
+      params?.page ?? 1,
+      params?.rating ?? "all",
+    ],
+    queryFn: () => restaurantService.getManagedReviews(restaurantId ?? "", params),
+    enabled: Boolean(restaurantId),
+  });
+}

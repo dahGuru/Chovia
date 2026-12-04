@@ -79,7 +79,9 @@ export const RestaurantCard: React.FC<RestaurantCardProps> = ({
         <View className="flex-row items-center gap-1.5">
           <StarIcon size={13} color={COLORS.gold} />
           <Text className="font-manrope-medium text-[12px] leading-[18px] text-chovia-muted">
-            4.8
+            {(restaurant.ratingCount ?? 0) > 0
+              ? `${(restaurant.averageRating ?? 0).toFixed(1)} (${restaurant.ratingCount})`
+              : "New"}
           </Text>
           <View className="h-[2px] w-[2px] rounded-full bg-chovia-muted" />
           <Text className="font-manrope-medium text-[12px] leading-[18px] text-chovia-muted">

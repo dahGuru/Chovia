@@ -45,6 +45,8 @@ interface RestaurantRecord {
   availability: "OPEN" | "CLOSED" | "SUSPENDED";
   manualClosure?: boolean;
   rejectionReason?: string | null;
+  averageRating?: unknown;
+  ratingCount?: number;
   owner?: {
     id: string;
     name: string;
@@ -125,6 +127,8 @@ function serializeRestaurant(
     availability: restaurant.availability,
     ...(restaurant.manualClosure !== undefined ? { manualClosure: restaurant.manualClosure } : {}),
     rejectionReason: restaurant.rejectionReason ?? null,
+    averageRating: Number(restaurant.averageRating ?? 0),
+    ratingCount: restaurant.ratingCount ?? 0,
     distanceKm,
     cuisines,
     ...(cuisineIds !== undefined ? { cuisineIds } : {}),

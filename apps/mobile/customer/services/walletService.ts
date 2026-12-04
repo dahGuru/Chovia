@@ -125,4 +125,14 @@ export const walletService = {
       )
     ).data;
   },
+  async requestWalletRefund(
+    payload: { orderId: string; amountMinor: number; reason: string },
+    idempotencyKey: string,
+  ) {
+    return (
+      await api.post<CustomerWalletRefund>("/wallet/refunds", payload, {
+        headers: { "Idempotency-Key": idempotencyKey },
+      })
+    ).data;
+  },
 };

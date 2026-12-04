@@ -13,6 +13,7 @@ import {
   useRemoveCartItem,
   useRestaurant,
   useRestaurantMenu,
+  useRestaurantReviews,
   useToggleFavorite,
   useUpdateCartItem,
 } from "../../hooks/useCustomerQueries";
@@ -55,6 +56,7 @@ export default function RestaurantDetailScreen() {
 
   const { data: cart } = useCart(selectedAddressId);
   const { data: favorites } = useFavorites();
+  const { data: reviewsData } = useRestaurantReviews(restaurantId, 1, 5);
 
   const addToCart = useAddToCart();
   const updateCartItem = useUpdateCartItem();
@@ -288,9 +290,14 @@ export default function RestaurantDetailScreen() {
                 <View className="flex-row flex-wrap items-center gap-2">
                   <View className="flex-row items-center gap-1">
                     <StarIcon size={15} color={COLORS.gold} />
-                    <Text className="font-manrope-medium text-[14px] text-chovia-deep">4.8</Text>
+                    <Text className="font-manrope-medium text-[14px] text-chovia-deep">
+                      {(restaurant.ratingCount ?? 0) > 0
+                        ? (restaurant.averageRating ?? 0).toFixed(1)
+                        : "New"}
+                    </Text>
                     <Text className="font-manrope-medium text-[14px] text-chovia-muted">
-                      (1.2K reviews)
+                      ({restaurant.ratingCount ?? 0}{" "}
+                      {(restaurant.ratingCount ?? 0) === 1 ? "review" : "reviews"})
                     </Text>
                   </View>
                   <View className="h-[2px] w-[2px] rounded-full bg-chovia-muted" />
@@ -426,6 +433,60 @@ export default function RestaurantDetailScreen() {
                 </View>
               ))
             )}
+
+            {/* Recent Customer Reviews */}
+            <View className="mt-2 gap-3 rounded-[16px] bg-white p-4">
+              <View className="flex-row items-center justify-between">
+                <Text className="font-manrope-semibold text-[16px] text-chovia-deep">
+                  Customer Reviews
+                </Text>
+                <View className="flex-row items-center gap-1">
+                  <StarIcon size={14} color={COLORS.gold} />
+                  <Text className="font-manrope-semibold text-[13px] text-chovia-deep">
+                    {(reviewsData?.summary.ratingCount ?? restaurant.ratingCount ?? 0) > 0
+                      ? (
+                          reviewsData?.summary.averageRating ??
+                          restaurant.averageRating ??
+                          0
+                        ).toFixed(1)
+                      : "New"}
+                  </Text>
+                  <Text className="font-manrope text-[12px] text-chovia-muted">
+                    ({reviewsData?.summary.ratingCount ?? restaurant.ratingCount ?? 0})
+                  </Text>
+                </View>
+              </View>
+
+              {!reviewsData || reviewsData.items.length === 0 ? (
+                <Text className="font-manrope text-[13px] text-chovia-muted">
+                  No reviews yet. Be the first to rate after delivery!
+                </Text>
+              ) : (
+                reviewsData.items.map((rev) => (
+                  <View
+                    key={rev.id}
+                    className="gap-1 border-t border-chovia-border pt-2.5"
+                  >
+                    <View className="flex-row items-center justify-between">
+                      <Text className="font-manrope-semibold text-[13px] text-chovia-deep">
+                        {rev.customerDisplayName}
+                      </Text>
+                      <View className="flex-row items-center gap-0.5">
+                        <StarIcon size={12} color={COLORS.gold} />
+                        <Text className="font-manrope-semibold text-[12px] text-chovia-deep">
+                          {rev.rating}.0
+                        </Text>
+                      </View>
+                    </View>
+                    {rev.comment && (
+                      <Text className="font-manrope text-[13px] leading-[18px] text-chovia-muted">
+                        {rev.comment}
+                      </Text>
+                    )}
+                  </View>
+                ))
+              )}
+            </View>
           </View>
         </ScrollView>
 

@@ -15,6 +15,8 @@ export const restaurantResponseSchema = z.object({
   maxDeliveryDistanceKm: z.number(),
   status: z.enum(["PENDING_APPROVAL", "ACTIVE", "REJECTED", "SUSPENDED"]),
   availability: z.enum(["OPEN", "CLOSED", "SUSPENDED"]),
+  averageRating: z.number().min(0).max(5).optional(),
+  ratingCount: z.number().int().nonnegative().optional(),
   distanceKm: z.number().nullable().optional(),
   cuisines: z.array(z.string()).optional(),
   createdAt: z.string(),

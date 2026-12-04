@@ -9,6 +9,7 @@ import { cartService, type AddCartItemRequestDto, type CartResponseDto } from ".
 import { orderService, type CheckoutRequestDto } from "../services/orderService";
 import { paymentService, type InitializePaymentRequestDto } from "../services/paymentService";
 import { restaurantService, type ListRestaurantsQuery } from "../services/restaurantService";
+import { reviewService, type ReviewPayload } from "../services/reviewService";
 import { taxonomyService } from "../services/taxonomyService";
 import { useAuthStore } from "../store/useAuthStore";
 import { useLocationStore } from "../store/useLocationStore";
@@ -26,6 +27,9 @@ export const queryKeys = {
   favorites: ["favorites"] as const,
   notifications: ["notifications"] as const,
   profile: ["profile"] as const,
+  orderReviews: (orderId: string) => ["orderReviews", orderId] as const,
+  restaurantReviews: (restaurantId: string, page = 1) =>
+    ["restaurantReviews", restaurantId, page] as const,
 };
 
 export function useCuisines() {
@@ -491,6 +495,73 @@ export function useUpdateProfile() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: queryKeys.profile });
       void hydrate();
+    },
+  });
+}
+
+export function useOrderReviews(orderId: string, enabled = true) {
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  return useQuery({
+    queryKey: queryKeys.orderReviews(orderId),
+    queryFn: () => reviewService.getOrderReviews(orderId),
+    enabled: isAuthenticated && Boolean(orderId) && enabled,
+  });
+}
+
+export function useRestaurantReviews(restaurantId: string, page = 1, limit = 10) {
+  return useQuery({
+    queryKey: queryKeys.restaurantReviews(restaurantId, page),
+    queryFn: () => reviewService.listRestaurantReviews(restaurantId, { page, limit }),
+    enabled: Boolean(restaurantId),
+  });
+}
+
+export function useSubmitRestaurantReview(orderId: string, restaurantId?: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: ReviewPayload) => reviewService.submitRestaurantReview(orderId, payload),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.orderReviews(orderId) });
+      void qc.invalidateQueries({ queryKey: ["restaurants"] });
+      if (restaurantId) {
+        void qc.invalidateQueries({ queryKey: queryKeys.restaurant(restaurantId) });
+        void qc.invalidateQueries({ queryKey: ["restaurantReviews", restaurantId] });
+      }
+    },
+  });
+}
+
+export function useEditRestaurantReview(orderId: string, restaurantId?: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: ReviewPayload) => reviewService.editRestaurantReview(orderId, payload),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.orderReviews(orderId) });
+      void qc.invalidateQueries({ queryKey: ["restaurants"] });
+      if (restaurantId) {
+        void qc.invalidateQueries({ queryKey: queryKeys.restaurant(restaurantId) });
+        void qc.invalidateQueries({ queryKey: ["restaurantReviews", restaurantId] });
+      }
+    },
+  });
+}
+
+export function useSubmitRiderReview(orderId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: ReviewPayload) => reviewService.submitRiderReview(orderId, payload),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.orderReviews(orderId) });
+    },
+  });
+}
+
+export function useEditRiderReview(orderId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: ReviewPayload) => reviewService.editRiderReview(orderId, payload),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.orderReviews(orderId) });
     },
   });
 }

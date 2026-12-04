@@ -15,6 +15,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { EmptyState, ErrorState, LoadingView } from "../../components/StateViews";
 import { useAuthStore } from "../../store/useAuthStore";
+import { orderService } from "../../services/orderService";
 import { walletService } from "../../services/walletService";
 import { normalizeApiError } from "../../services/api";
 import { formatNairaFromMinor, formatShortDate } from "../../utils/formatters";
@@ -39,8 +40,12 @@ export default function CustomerWalletScreen() {
   const [accountNumber, setAccountNumber] = useState("");
   const [withdrawAmount, setWithdrawAmount] = useState("");
   const [selectedAccountId, setSelectedAccountId] = useState("");
+  const [refundOrderId, setRefundOrderId] = useState("");
+  const [refundAmountNaira, setRefundAmountNaira] = useState("");
+  const [refundReason, setRefundReason] = useState("");
   const addIdempotencyKey = useRef<string | null>(null);
   const withdrawalIdempotencyKey = useRef<string | null>(null);
+  const refundIdempotencyKey = useRef<string | null>(null);
   const summary = useQuery({
     queryKey: ["wallet", "summary"],
     queryFn: walletService.getSummary,
@@ -71,6 +76,11 @@ export default function CustomerWalletScreen() {
     queryFn: walletService.getBanks,
     enabled: authenticated,
   });
+  const recentOrders = useQuery({
+    queryKey: ["orders", "wallet-refund-candidates"],
+    queryFn: () => orderService.list({ page: 1, limit: 15 }),
+    enabled: authenticated,
+  });
   const refresh = async () => {
     await Promise.all([
       summary.refetch(),
@@ -98,6 +108,34 @@ export default function CustomerWalletScreen() {
       );
     },
     onError: (error) => Alert.alert("Could not verify account", normalizeApiError(error).message),
+  });
+  const submitWalletRefund = useMutation({
+    mutationFn: () => {
+      const parsedMinor = amountToMinor(refundAmountNaira);
+      if (!refundOrderId.trim() || parsedMinor === null || refundReason.trim().length < 5) {
+        throw new Error("Select an order, enter a valid NGN amount, and provide a reason (min 5 chars).");
+      }
+      refundIdempotencyKey.current ??= requestKey();
+      return walletService.requestWalletRefund(
+        {
+          orderId: refundOrderId.trim(),
+          amountMinor: parsedMinor,
+          reason: refundReason.trim(),
+        },
+        refundIdempotencyKey.current,
+      );
+    },
+    onSuccess: async () => {
+      refundIdempotencyKey.current = null;
+      setRefundAmountNaira("");
+      setRefundReason("");
+      await refreshKeys();
+      Alert.alert(
+        "Refund request submitted",
+        "Your wallet refund request has been submitted for admin approval.",
+      );
+    },
+    onError: (error) => Alert.alert("Refund request failed", normalizeApiError(error).message),
   });
   const withdraw = useMutation({
     mutationFn: () => {
@@ -307,6 +345,81 @@ export default function CustomerWalletScreen() {
               {normalizeApiError(withdraw.error).message}
             </Text>
           )}
+        </View>
+        <View className="gap-3 rounded-[16px] bg-chovia-card p-4">
+          <Text className="font-manrope-semibold text-[16px] text-chovia-deep">
+            Request Refund to Wallet
+          </Text>
+          <Text className="font-manrope text-[12px] text-chovia-muted">
+            Select a paid order to request a cash refund into your CHOVIA wallet (subject to admin approval).
+          </Text>
+          {(recentOrders.data ?? []).length > 0 && (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} className="flex-row gap-2">
+              {(recentOrders.data ?? []).slice(0, 6).map((ord) => {
+                const selected = refundOrderId === ord.id;
+                return (
+                  <Pressable
+                    key={ord.id}
+                    onPress={() => {
+                      setRefundOrderId(ord.id);
+                      if (!refundAmountNaira) {
+                        setRefundAmountNaira((ord.totalAmountMinor / 100).toFixed(2));
+                      }
+                    }}
+                    className={`mr-2 rounded-[12px] border px-3 py-2 ${
+                      selected
+                        ? "border-chovia-green bg-emerald-50"
+                        : "border-chovia-border bg-white"
+                    }`}
+                  >
+                    <Text className="font-manrope-semibold text-[12px] text-chovia-deep">
+                      #{ord.orderNumber}
+                    </Text>
+                    <Text className="font-manrope text-[11px] text-chovia-muted">
+                      {ord.totalAmountFormatted}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          )}
+          <TextInput
+            accessibilityLabel="Order ID for wallet refund"
+            value={refundOrderId}
+            onChangeText={setRefundOrderId}
+            placeholder="Order ID (UUID)"
+            className="rounded-[12px] border border-chovia-border bg-white px-3 py-2.5 font-manrope text-[13px]"
+          />
+          <TextInput
+            accessibilityLabel="Refund amount in naira"
+            keyboardType="decimal-pad"
+            value={refundAmountNaira}
+            onChangeText={setRefundAmountNaira}
+            placeholder="Refund amount in Naira"
+            className="rounded-[12px] border border-chovia-border bg-white px-3 py-2.5 font-manrope text-[13px]"
+          />
+          <TextInput
+            accessibilityLabel="Reason for wallet refund"
+            value={refundReason}
+            onChangeText={setRefundReason}
+            placeholder="Reason (minimum 5 characters)..."
+            className="rounded-[12px] border border-chovia-border bg-white px-3 py-2.5 font-manrope text-[13px]"
+          />
+          <Pressable
+            accessibilityRole="button"
+            disabled={
+              submitWalletRefund.isPending ||
+              !refundOrderId.trim() ||
+              amountToMinor(refundAmountNaira) === null ||
+              refundReason.trim().length < 5
+            }
+            onPress={() => submitWalletRefund.mutate()}
+            className="items-center rounded-[12px] bg-chovia-green px-4 py-3"
+          >
+            <Text className="font-manrope-semibold text-white">
+              {submitWalletRefund.isPending ? "Submitting…" : "Submit refund request"}
+            </Text>
+          </Pressable>
         </View>
         <View className="gap-2 rounded-[16px] bg-chovia-card p-4">
           <Text className="font-manrope-semibold text-[16px] text-chovia-deep">

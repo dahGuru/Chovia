@@ -35,6 +35,7 @@ import {
 } from "../../hooks/useCustomerQueries";
 import { ApiClientError } from "../../services/api";
 import { locationService } from "../../services/locationService";
+import { orderService, type ValidateCouponResponseDto } from "../../services/orderService";
 import {
   pendingCheckoutStorage,
   type PendingCheckout,
@@ -70,6 +71,10 @@ export default function CustomerCheckoutScreen() {
 
   const [mapConfig, setMapConfig] = useState<MapClientConfig | null>(null);
   const [notes, setNotes] = useState("");
+  const [couponInput, setCouponInput] = useState("");
+  const [appliedCoupon, setAppliedCoupon] = useState<ValidateCouponResponseDto | null>(null);
+  const [couponLoading, setCouponLoading] = useState(false);
+  const [couponError, setCouponError] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [pendingPayment, setPendingPayment] = useState<{
     userId: string;
@@ -161,6 +166,7 @@ export default function CustomerCheckoutScreen() {
         addressId: activeAddress.id,
         idempotencyKey: idempotencyKeyRef.current,
         notes: notes.trim() || undefined,
+        ...(appliedCoupon ? { couponCode: appliedCoupon.code } : {}),
       });
       const savedCheckout: PendingCheckout = {
         userId: user?.id ?? order.customerId,
@@ -535,6 +541,74 @@ export default function CustomerCheckoutScreen() {
           </View>
         </View>
 
+        {/* Coupon / Promo Code */}
+        <View style={styles.card} className="gap-2 p-3">
+          <Text className="font-manrope-semibold text-[13px] text-chovia-deep">
+            Promo / Coupon Code
+          </Text>
+          {appliedCoupon ? (
+            <View className="flex-row items-center justify-between rounded-[12px] bg-emerald-50 px-3 py-2.5">
+              <View className="flex-1 pr-2">
+                <Text className="font-manrope-semibold text-[13px] text-chovia-green">
+                  {appliedCoupon.code} applied
+                </Text>
+                <Text className="font-manrope text-[12px] text-chovia-muted">
+                  Discount: -NGN {(appliedCoupon.discountMinor / 100).toFixed(2)}
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => {
+                  setAppliedCoupon(null);
+                  setCouponError(null);
+                }}
+              >
+                <Text className="font-manrope-semibold text-[12px] text-chovia-error">Remove</Text>
+              </TouchableOpacity>
+            </View>
+          ) : (
+            <View className="flex-row items-center gap-2">
+              <TextInput
+                value={couponInput}
+                onChangeText={(text) => {
+                  setCouponInput(text.toUpperCase());
+                  setCouponError(null);
+                }}
+                autoCapitalize="characters"
+                placeholder="Enter promo code"
+                placeholderTextColor={COLORS.subtle}
+                className="flex-1 rounded-[12px] bg-chovia-background px-3 py-2.5 font-manrope text-[13px] text-chovia-deep"
+              />
+              <TouchableOpacity
+                disabled={couponLoading || couponInput.trim().length < 3}
+                onPress={() => {
+                  if (!cart) return;
+                  setCouponLoading(true);
+                  setCouponError(null);
+                  void orderService
+                    .validateCoupon(couponInput.trim(), cart.pricing.subtotalMinor)
+                    .then((res) => {
+                      setAppliedCoupon(res);
+                    })
+                    .catch((err) => {
+                      setCouponError(
+                        err instanceof ApiClientError ? err.message : "Invalid coupon code."
+                      );
+                    })
+                    .finally(() => setCouponLoading(false));
+                }}
+                className="rounded-[12px] bg-chovia-green px-4 py-2.5"
+              >
+                <Text className="font-manrope-semibold text-[13px] text-white">
+                  {couponLoading ? "..." : "Apply"}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          )}
+          {couponError && (
+            <Text className="font-manrope text-[12px] text-chovia-error">{couponError}</Text>
+          )}
+        </View>
+
         {/* Delivery Note */}
         <View style={styles.card} className="gap-2 p-3">
           <Text className="font-manrope-semibold text-[13px] text-chovia-deep">
@@ -558,7 +632,9 @@ export default function CustomerCheckoutScreen() {
             Total
           </Text>
           <Text className="font-manrope-semibold text-[16px] leading-[20px] text-chovia-deep">
-            {cart.pricing.totalFormatted}
+            {appliedCoupon
+              ? `NGN ${(Math.max(0, cart.pricing.totalMinor - appliedCoupon.discountMinor) / 100).toFixed(2)}`
+              : cart.pricing.totalFormatted}
           </Text>
         </View>
         <View className="mt-4">

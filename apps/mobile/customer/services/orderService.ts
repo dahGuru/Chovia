@@ -4,6 +4,16 @@ export interface CheckoutRequestDto {
   addressId: string;
   idempotencyKey?: string | undefined;
   notes?: string | undefined;
+  couponCode?: string | undefined;
+}
+
+export interface ValidateCouponResponseDto {
+  valid: boolean;
+  code: string;
+  name: string;
+  discountType: string;
+  discountMinor: number;
+  fundingSource: string;
 }
 
 export interface OrderItemResponseDto {
@@ -97,6 +107,17 @@ export interface PaginatedOrdersResponseDto {
 export const orderService = {
   async checkout(payload: CheckoutRequestDto): Promise<OrderResponseDto> {
     const { data } = await api.post<OrderResponseDto>("/orders/checkout", payload);
+    return data;
+  },
+
+  async validateCoupon(
+    couponCode: string,
+    subtotalMinor: number
+  ): Promise<ValidateCouponResponseDto> {
+    const { data } = await api.post<ValidateCouponResponseDto>("/coupons/validate", {
+      couponCode,
+      subtotalMinor,
+    });
     return data;
   },
 

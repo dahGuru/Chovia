@@ -75,6 +75,8 @@ export const riderSessionProfileResponseSchema = z
     kycStatus: z.enum(["NOT_SUBMITTED", "PENDING", "UNDER_REVIEW", "APPROVED", "REJECTED"]),
     kycRejectionReason: z.string().nullable().optional(),
     activeDeliveryCount: z.number().int().nonnegative(),
+    averageRating: z.number().min(0).max(5).optional(),
+    ratingCount: z.number().int().nonnegative().optional(),
   })
   .strict();
 

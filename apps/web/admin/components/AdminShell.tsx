@@ -49,6 +49,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
     { href: "/customers", label: "Customers", icon: <UsersIcon size={18} /> },
     { href: "/taxonomy", label: "Cuisines & Categories", icon: <TagIcon size={18} /> },
     { href: "/orders", label: "Orders", icon: <OrdersIcon size={18} /> },
+    { href: "/reviews", label: "Reviews", icon: <ShieldIcon size={18} /> },
     { href: "/payments", label: "Payments & Refunds", icon: <WalletIcon size={18} /> },
     { href: "/identity-requests", label: "Identity Changes", icon: <ShieldIcon size={18} /> },
     { href: "/audit-logs", label: "Audit Logs", icon: <ShieldIcon size={18} /> },

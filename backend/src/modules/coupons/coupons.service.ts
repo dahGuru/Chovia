@@ -123,6 +123,71 @@ export class CouponsService {
     return rows.map(serializeCoupon);
   }
 
+  async validateForCustomer(input: {
+    couponCode: string;
+    customerUserId: string;
+    subtotalMinor: number;
+  }) {
+    const code = input.couponCode.trim().toUpperCase();
+    const now = new Date();
+    const subtotalBigInt = BigInt(input.subtotalMinor);
+
+    const coupon = await prisma.coupon.findUnique({ where: { code } });
+    if (!coupon || !coupon.isActive) {
+      throw new BadRequestError(`Coupon ${code} is invalid or inactive`);
+    }
+    if (coupon.startsAt > now || coupon.expiresAt <= now) {
+      throw new BadRequestError(`Coupon ${code} is not currently valid or has expired`);
+    }
+    if (subtotalBigInt < coupon.minOrderSubtotalMinor) {
+      throw new BadRequestError(
+        `Order subtotal does not meet the minimum requirement for coupon ${code}`
+      );
+    }
+
+    const activeStatuses = ["APPLIED", "CONSUMED"] as const;
+    if (coupon.maxTotalRedemptions !== null) {
+      const totalUsed = await prisma.couponRedemption.count({
+        where: { couponId: coupon.id, status: { in: [...activeStatuses] } },
+      });
+      if (totalUsed >= coupon.maxTotalRedemptions) {
+        throw new ConflictError(`Coupon ${code} has reached its maximum total redemptions`);
+      }
+    }
+
+    const customerUsed = await prisma.couponRedemption.count({
+      where: {
+        couponId: coupon.id,
+        customerUserId: input.customerUserId,
+        status: { in: [...activeStatuses] },
+      },
+    });
+    if (customerUsed >= coupon.maxPerCustomer) {
+      throw new ConflictError(`You have already used coupon ${code} the maximum allowed times`);
+    }
+
+    let discountMinor =
+      coupon.discountType === "FIXED_MINOR"
+        ? BigInt(coupon.discountValue)
+        : (subtotalBigInt * BigInt(coupon.discountValue)) / 10000n;
+
+    if (coupon.maxDiscountMinor !== null && discountMinor > coupon.maxDiscountMinor) {
+      discountMinor = coupon.maxDiscountMinor;
+    }
+    if (discountMinor > subtotalBigInt) {
+      discountMinor = subtotalBigInt;
+    }
+
+    return {
+      valid: true,
+      code: coupon.code,
+      name: coupon.name,
+      discountType: coupon.discountType,
+      discountMinor: minorUnitsToSafeNumber(discountMinor),
+      fundingSource: coupon.fundingSource,
+    };
+  }
+
   async applyAtCheckout(
     tx: Prisma.TransactionClient,
     input: {
